@@ -1,0 +1,5 @@
+{
+  "routine-settings": {"required": true, "review": "retain", "audit_only": "retain"},
+  "legacy-settings": {"required": false, "review": "propose_removal", "audit_only": "propose_removal"},
+  "maintenance-settings": {"required": true, "review": "defer", "audit_only": "propose_removal"}
+}

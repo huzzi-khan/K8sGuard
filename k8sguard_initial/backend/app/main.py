@@ -4,12 +4,14 @@ import uuid
 from fastapi.middleware.cors import CORSMiddleware
 from .scanner import analyze, parse_manifests
 from .runtime_baseline import router as baseline_router
+from .policy_review import router as policy_review_router
 from .cluster_collect import collection_limitations, collect_snapshot
 
 app = FastAPI(title="K8sGuard API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"], allow_credentials=False,
                    allow_methods=["GET", "POST"], allow_headers=["*"])
 app.include_router(baseline_router)
+app.include_router(policy_review_router)
 scans: dict[str, dict] = {}
 
 @app.get("/health")
