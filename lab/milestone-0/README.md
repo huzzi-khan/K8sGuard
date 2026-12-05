@@ -156,6 +156,52 @@ Credentials, container specs and unrelated audit metadata are unnecessary.
 See [Kubernetes CronJob behavior](https://v1-34.docs.kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/)
 and [service-account credential metadata](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/).
 
+## Replay a Falco workload baseline
+
+After loading Python 3.11 and installing the backend requirements, run from
+`lab/milestone-0/` in the existing kind lab.
+
+```bash
+./lab.sh falco
+./lab.sh verify-falco-baseline
+```
+
+The probe starts a CronJob and waits for its UTC schedule. Its API container
+reads a fixture ConfigMap. Its runtime container starts `cat` and uses BusyBox
+`wget` to fetch the echo Pod on port 8080. The verifier checks the expected
+HTTP content, captures the two scoped Falco alerts, takes a workload snapshot,
+and compares the baseline with audit-only replay. It then replays both inputs
+twice and requires the same JSON result. The temporary files and probe resources
+are removed at the end. The existing lab stays running.
+
+For offline replay from `k8sguard_initial/backend/`:
+
+```bash
+python3.11 -m app.falco_baseline --source kind-k8sguard-m0/configmap-get \
+  --falco-source kind-k8sguard-m0/falco \
+  --start "$window_start" --end "$window_end" \
+  --workload-snapshot "$private_snapshot" \
+  --audit-file "$private_audit_jsonl" --falco-file "$private_falco_jsonl"
+```
+
+Use the same workload snapshot format as audit replay and include current Pod
+container status names and IDs. Capture the snapshot after the window, from
+the same cluster, before the Pods are deleted. Either file flag may be repeated.
+The output reports audit use, scheduled opportunities and observed runs,
+process observations, and TCP connections as separate evidence. Falco alerts
+are attributed through a Pod UID or unique container ID or prefix, checked
+against any other identity fields that are present. Pod names alone are
+insufficient. Unmatched alerts and incomplete fields stay visible. Unknown
+rules and malformed lines are counted separately, and normalized duplicate
+alerts collapse without losing nanosecond distinctions.
+
+The verified TCP case is one successful outbound IPv4 connect by BusyBox
+`wget` to another Pod on TCP port 8080. This is rule-matched connect metadata.
+Ingress, UDP, IPv6, failed connections, traffic volume and completeness are
+outside this check. Likewise the process count covers the lab's `cat` rule.
+Kubernetes audit remains the source of API permission-use counts.
+[Falco supported fields](https://falco.org/docs/rules/supported-fields/)
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.
