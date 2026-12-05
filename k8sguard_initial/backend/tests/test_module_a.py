@@ -34,3 +34,30 @@ def test_no_fabricated_exploit_path_when_no_binding():
     docs=parse_manifests(FIXTURE.read_bytes())
     docs=[d for d in docs if d['kind']!='RoleBinding']
     assert analyze(docs)['attack_paths']==[]
+
+
+def test_resource_identity_qualifies_group_and_preserves_reference_target():
+    docs = parse_manifests(FIXTURE.read_bytes())
+    issuer = next(obj for obj in docs if obj['kind'] == 'ClusterIssuer')
+    other_group = {**issuer, 'apiVersion': 'example.test/v1'}
+    result = analyze([other_group, *docs])
+    issuer_nodes = [node for node in result['nodes'] if node['kind'] == 'ClusterIssuer']
+    assert {(node['id'], node['api_group']) for node in issuer_nodes} == {
+        ('ClusterIssuer/cluster/org-issuer', 'cert-manager.io'),
+        ('ClusterIssuer.example.test/default/org-issuer', 'example.test'),
+    }
+    assert result['operator_references'][0]['target'] == 'ClusterIssuer/cluster/org-issuer'
+    assert any(edge['target'] == 'ClusterIssuer/cluster/org-issuer'
+               and edge['relation'] == 'operator_reference' for edge in result['edges'])
+    without_issuer = analyze([other_group, *(obj for obj in docs if obj is not issuer)])
+    assert without_issuer['operator_references'][0]['status'] == 'unresolved'
+
+
+def test_builtin_kind_in_another_group_has_distinct_node_and_no_native_workload_edges():
+    pod = {'kind': 'Pod', 'apiVersion': 'v1', 'metadata': {'name': 'demo', 'namespace': 'lab'}}
+    other = {**pod, 'apiVersion': 'example.test/v1'}
+    result = analyze([pod, other])
+    assert {'Pod/lab/demo', 'Pod.example.test/lab/demo'} <= {node['id'] for node in result['nodes']}
+    assert [edge['source'] for edge in result['edges'] if edge['relation'] == 'uses_service_account'] == [
+        'Pod/lab/demo'
+    ]

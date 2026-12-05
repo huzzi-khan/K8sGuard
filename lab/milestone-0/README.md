@@ -1,0 +1,93 @@
+# Milestone 0 — disposable Kubernetes lab
+
+Run `./lab.sh preflight` first. This lab uses kind to run one Kubernetes node as a Docker container. Calico decides which pods can connect. The API audit log records Kubernetes requests, Falco observes activity inside workloads, and Gatekeeper evaluates object changes at admission. Each source has its own acceptance check.
+
+## Toolchain and scope
+
+| Component | Lab baseline |
+| --- | --- |
+| Ubuntu | Ubuntu 24.04 amd64 VM, with a suggested starting allocation of 4 vCPUs, 8 GiB RAM and 20 GiB free disk |
+| Docker | Local Docker Engine on `/var/run/docker.sock`, using an account with existing daemon access |
+| kind and Kubernetes | kind v0.31.0 with the v1.34.3 node image pinned by digest in `kind.yaml`. Use kubectl v1.34.3. [kind release](https://github.com/kubernetes-sigs/kind/releases/tag/v0.31.0) |
+| Networking | Calico v3.31.3, installed from the versioned manifest by `up`. [Manifest](https://raw.githubusercontent.com/projectcalico/calico/v3.31.3/manifests/calico.yaml) |
+| Admission | Gatekeeper v3.21.1, installed from the versioned manifest by `up`. [Manifest](https://raw.githubusercontent.com/open-policy-agent/gatekeeper/v3.21.1/deploy/gatekeeper.yaml) |
+| Runtime | Helm v3.19.0 and Falco chart 9.2.1 (Falco 0.45.1) with the modern eBPF driver. [Chart release](https://github.com/falcosecurity/charts/releases/tag/falco-9.2.1) |
+| Applications | Python 3.11 and Node 22 with npm, matching [CI](../../.github/workflows/ci.yml). Use the existing frontend lock with `npm ci`. The imported Python requirements specify ranges. The clean Ubuntu amd64 resolution is recorded in `python-3.11-constraints.txt`. |
+| Fixtures | BusyBox 1.37.0, Bash, curl, and jq |
+
+Use the VM's normal installation method for Docker and the application runtimes. Run `./lab.sh install-tools` on Linux amd64 to download the listed kind, kubectl and Helm releases and verify their published SHA-256 checksums. That command installs under this directory in `.tools/bin`, which the lab script adds to its own PATH. The lab needs DNS and HTTPS to fetch the pinned manifests, charts and images. The base lab uses GitHub's raw content host and Docker Hub. Falco also uses `falcosecurity.github.io` and `ghcr.io`. App setup needs access to PyPI and the npm registry. [kind installation](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) · [kubectl installation](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/) · [Helm release](https://github.com/helm/helm/releases/tag/v3.19.0)
+
+The verified VM has Python 3.11 and Node 22 under `~/.local/k8sguard-runtimes/bin`. Add that directory to the session PATH when using those installations.
+
+From the imported repository root, prepare the existing app environments using the CI runtime lines. Use a fresh Linux virtual environment, since the imported environment contains Windows binaries. Save the output of `pip freeze` privately until it has been checked and incorporated as a reproducible dependency record.
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r k8sguard_initial/backend/requirements.txt -c lab/milestone-0/python-3.11-constraints.txt
+.venv/bin/python -m pip check
+npm --prefix k8sguard_initial/frontend ci --no-audit --no-fund
+```
+
+## Run and verify
+
+From this directory in the Ubuntu VM, run the commands in order. Stop at a failed step and use the recovery notes below.
+
+```bash
+./lab.sh install-tools
+./lab.sh preflight
+./lab.sh up
+./lab.sh verify
+./lab.sh falco
+./lab.sh verify-runtime
+```
+
+`verify` runs all four core checks and returns a nonzero exit code if any fails. Rerun one check with `./lab.sh verify readiness`, `./lab.sh verify calico`, `./lab.sh verify audit`, or `./lab.sh verify gatekeeper`. `verify-runtime` uses the fixture pods created by the Calico check and reports the process and network observations separately.
+
+`up` resumes an existing named cluster when its private kubeconfig matches the local kind cluster. It prints the verified context before applying the Calico and Gatekeeper manifests. If creation stopped before kind wrote the lab kubeconfig, inspect the partial lab before deciding whether to recreate it.
+
+| ID | Acceptance check | Evidence |
+| --- | --- | --- |
+| M0-01 | Host and tools ready | Preflight lists versions and Docker server details. |
+| M0-02 | Cluster and Calico ready | `up` completes with a Ready node and CoreDNS rollout. |
+| M0-03 | Ingress enforcement | Both clients fetch the fixture HTTP response before policy. After policy, the allowed client still fetches it and the blocked client times out. |
+| M0-04 | Audit request attribution | A fresh namespaced ConfigMap GET returns HTTP 200 and produces a matching Metadata event with a request identity and no bodies. |
+| M0-05 | Gatekeeper admission | Server-side dry run accepts a labeled ConfigMap and the webhook denies an unlabeled one with the fixture's specific reason. |
+| M0-06 | Falco process attribution | Falco starts with the selected driver and records a harmless `cat` process with the namespace, pod and container. |
+| M0-07 | Falco network metadata | Falco independently records a fresh TCP connect event named for the client pod and the fixture server IPv4 address and port. |
+
+The Calico check covers same-namespace IPv4 ingress for one TCP port. The Falco check covers one outbound TCP connect. UDP, ingress observations, packet counts, failed connections, missed events and complete traffic coverage require separate evaluation. A successful HTTP request and missing Falco connect event leave network observation unverified. The audit check covers one API request from the lab operator, with workload service-account attribution and wider verb coverage left to later work.
+
+## Check the imported application
+
+After the six live checks pass, load Python 3.11 and Node 22 with npm in the VM terminal and run `./lab.sh verify-app` from this directory. It runs clean installations, the backend regression suite, the API smoke check, the evidence generator, and the production build against the current tracked application files in a private scratch copy. It then serves both apps on loopback, checks HTTP 200 → 422 → 200 for uploads, checks that the live API requires its local token, and scans the lab using a temporary service-account token with list-only RBAC. Ports 8000 and 5173 need to be available.
+
+The command stops its app processes and removes the temporary kubeconfig on exit. The cluster stays up for further checks. The command prints fixture counts and pass lines. Share those lines, the first error if a step fails, and the test and build summaries. Keep the evidence directory and its contents private. To check browser interaction separately, start the frontend and backend as described in the [application README](../../k8sguard_initial/README.md), upload the synthetic manifest, and select a node in the graph to open its evidence inspector.
+
+In a VM terminal with authenticated GitHub access, `gh run list --commit "$(git rev-parse HEAD)" --limit 5` lists visible workflow runs for the current commit. A source review or a local reproduction of job commands provides separate evidence.
+
+## Boundaries, recovery and cleanup
+
+The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.
+
+The script uses a dedicated admin kubeconfig in the private directory `/tmp/k8sguard-m0-$UID` and selects `kind-k8sguard-m0` explicitly. Its Docker connection uses the local Unix socket. Use the admin kubeconfig for lab setup and verification only. Keep app credentials separate and use scoped read-only credentials when verifying live scans in Milestone 1. Treat kubeconfigs and runtime logs as private, and record only sanitized verdicts. Audit logs stay in the control-plane container, with a 10 MB rotation limit, two backups and a one-day maximum age for rotated files. Cluster deletion removes the fixture resources and node-local audit and runtime logs.
+
+- If Docker is unavailable, run preflight in the regular Ubuntu VM terminal with an account that already has local Docker access. Check the daemon and DNS there before pulling images. A missing `/dev/kvm` is compatible with kind's container-based setup.
+- If the node stays unready or the HTTP baseline fails, inspect Calico and CoreDNS rollout status and events with the dedicated kubeconfig. Ensure the VM can pull images and that `10.244.0.0/16` does not overlap the VM's networks. If both clients keep succeeding after the policy, mark ingress enforcement failed.
+- If Falco fails to attach, check for BTF and BPF ring-buffer support on the VM and inspect the Falco startup logs. If it attaches but pod fields are missing, check the runtime socket and the container metadata plugin. Record process attribution and network observation separately. The network enforcement check remains independently runnable. [Falco kernel requirements](https://falco.org/docs/concepts/event-sources/kernel/)
+- Run `./lab.sh down` when retiring the lab or when partial creation requires a fresh cluster. It deletes the named test cluster and its private kubeconfig. Then rerun `up` for a fresh cluster. Keep this lab single-user on the VM while it is running.
+
+A small exercise is to trace `client: allowed` from `workloads.yaml` to the ingress selector in `network-policy.yaml`, then run `verify` and compare reachability before and after the policy.
+
+## Initial evidence — 2026-12-05
+
+Recorded from the managed session against imported revision `9bddc02`.
+
+| Check | Observed result |
+| --- | --- |
+| Host | Ubuntu 24.04.5 LTS, x86_64, kernel 7.0.0-44-generic, VMware, 4 logical CPUs, 11 GiB RAM, 4 GiB swap, 25 GiB free. No `vmx`/`svm` CPU flag exposed and no `/dev/kvm`. Kernel BTF readable. BPF attach and ring-buffer support unverified. |
+| Tools | Docker CLI 29.10.1, Python 3.12.3, jq 1.7. A disposable Python 3.12 venv was created successfully. Python 3.11, Node/npm, kind, kubectl and Helm were absent from PATH. |
+| Offline validation | Bash syntax and ShellCheck passed. All seven YAML files parsed, including embedded kind and Falco YAML. Audit and Falco filters accepted matching synthetic events and rejected mismatches. |
+| Blockers | Local Docker socket returned permission denied. DNS failed for GitHub raw and Docker Hub. M0-02 through M0-07 await a VM run. The clean dependency install and Python dependency resolution are pending. |
+| Source decisions | The proposal specifies kind and Calico. The mid-evaluation report describes the FastAPI/React prototype and earlier runtime experiments. The lab retains that app stack and uses the CI runtime versions. Live PoC claims in the report and defence notes are historical evidence. |
+
+Codex authored the lab fixtures, commands, and initial environment record. Student execution and sign-off against M0-01 through M0-07 are pending.

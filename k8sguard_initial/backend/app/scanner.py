@@ -1,6 +1,5 @@
 """Read-only, offline Kubernetes manifest security analyzer (initial iteration)."""
 from __future__ import annotations
-from collections import defaultdict
 from typing import Any
 import networkx as nx
 import yaml
@@ -13,7 +12,10 @@ from .cis_checks import evaluate_static_controls
 from .frameworks import annotate
 from .security_assessment import assess_graph
 from .network_reachability import evaluate_flows
-from .module_a import inspect_workloads, inspect_operator_references, inspect_network_policies, derive_attack_paths
+from .module_a import (
+    api_group, derive_attack_paths, inspect_network_policies, inspect_operator_references,
+    inspect_workloads, native_kind, oid as identity, resource_namespace,
+)
 
 MAX_DOCUMENTS = 100
 MAX_BYTES = 2 * 1024 * 1024
@@ -37,11 +39,6 @@ def parse_manifests(content: bytes) -> list[dict[str, Any]]:
     return docs
 
 
-def identity(obj: dict) -> str:
-    m = obj["metadata"]
-    return f'{obj["kind"]}/{"cluster" if obj["kind"] in ("ClusterRole", "ClusterRoleBinding", "Namespace", "CustomResourceDefinition") else m.get("namespace", "default")}/{m["name"]}'
-
-
 def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
     """Initial static rules and RBAC bindings graph, not a complete attack-path engine."""
     g = nx.DiGraph()
@@ -50,9 +47,12 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
         findings.append({"id": f"F-{len(findings)+1:03}", "rule": rule, "severity": severity,
                          "resource": identity(obj), "description": description,
                          "evidence": {"kind": obj["kind"], "name": obj["metadata"]["name"]}})
-    for o in docs:
+    for obj in docs:
+        g.add_node(identity(obj), label=obj["metadata"]["name"], kind=obj["kind"],
+                   api_group=api_group(obj), namespace=resource_namespace(obj))
+    supported = [obj for obj in docs if native_kind(obj)]
+    for o in supported:
         node = identity(o)
-        g.add_node(node, label=o["metadata"]["name"], kind=o["kind"], namespace="cluster" if o["kind"] in ("ClusterRole", "ClusterRoleBinding", "Namespace", "CustomResourceDefinition") else o["metadata"].get("namespace", "default"))
         kind = o["kind"]
         if kind in ("Role", "ClusterRole"):
             for rule in o.get("rules") or []:
@@ -83,16 +83,16 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
                 sub_id = f'{subject.get("kind", "Unknown")}/{ns}/{subject.get("name", "unknown")}'
                 g.add_node(sub_id, kind=subject.get("kind", "Unknown"), label=subject.get("name", "unknown"))
                 g.add_edge(sub_id, node, relation="bound_by")
-    effective_permissions, unresolved = collect_effective_access(docs, g)
+    effective_permissions, unresolved = collect_effective_access(supported, g)
     permission_grants = permission_records(effective_permissions)
     findings.extend(grant_findings(effective_permissions))
-    inspect_workloads(docs, g, findings)
+    inspect_workloads(supported, g, findings)
     reference_links = inspect_operator_references(docs, g, findings)
-    network_policies = inspect_network_policies(docs, findings)
-    network_flows = evaluate_flows(docs)
-    attack_paths = derive_attack_paths(effective_permissions, docs, g)
-    transitions = capability_transitions(docs, effective_permissions, g)
-    cis_checks = evaluate_static_controls(docs)
+    network_policies = inspect_network_policies(supported, findings)
+    network_flows = evaluate_flows(supported)
+    attack_paths = derive_attack_paths(effective_permissions, supported, g)
+    transitions = capability_transitions(supported, effective_permissions, g)
+    cis_checks = evaluate_static_controls(supported)
     result = annotate({"effective_permissions": effective_permissions, "permission_grants": permission_grants, "unresolved_references": unresolved, "resources": len(docs), "nodes": [{"id": n, **attrs} for n, attrs in g.nodes(data=True)],
             "edges": [{"source": u, "target": v, **attrs} for u, v, attrs in g.edges(data=True)],
             "findings": findings, "attack_paths": attack_paths, "attack_transitions": transitions, "cis_checks": cis_checks, "operator_references": reference_links, "network_policies": network_policies, "network_flows": network_flows,
@@ -100,7 +100,7 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
                              "Offline RBAC only covers explicit ServiceAccount subjects and supplied roles; unresolved references are returned.",
                              "Pod-to-pod TCP policy allowance is evaluated for supplied Pods and ports 80/443 only; this does not establish actual connectivity, CNI enforcement or live-cluster reachability.",
                              "Operator references use a finite set of known field names and only confirm targets present in the supplied snapshot.",
-                             "Live Kubernetes collection and unrestricted schema-agnostic CRD discovery are not implemented.",
+                             "Resource-specific checks apply to recognized API groups and kinds. Unrestricted schema-agnostic CRD discovery is outside this scanner.",
                              "CIS-aligned local checks are not official benchmark control audits; missing values are unknown, not pass.",
                              "Conditional attack transitions assume an attacker foothold and usable credentials; they do not prove exploitation.",]})
     result = assess_graph(result)

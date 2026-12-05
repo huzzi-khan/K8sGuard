@@ -1,0 +1,25 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sguardfixturelabel
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sGuardFixtureLabel
+      validation:
+        openAPIV3Schema:
+          type: object
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      code:
+        - engine: Rego
+          source:
+            version: "v1"
+            rego: |
+              package k8sguardfixturelabel
+
+              violation contains {"msg": "k8sguard-lab label required"} if {
+                labels := object.get(input.review.object.metadata, "labels", {})
+                object.get(labels, "k8sguard-lab", "") != "true"
+              }

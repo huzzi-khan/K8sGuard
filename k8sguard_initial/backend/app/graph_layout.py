@@ -20,8 +20,11 @@ def positions(nodes, edges):
     output = {}
     offset = 0
     for group in components:
-        sub = g.subgraph(group)
         if len(group) <= 90:
+            sub = nx.Graph()
+            # A fixed seed assigns the same coordinates only with a stable node order.
+            sub.add_nodes_from(sorted(group))
+            sub.add_edges_from(g.subgraph(group).edges)
             xy = nx.spring_layout(sub, seed=42, iterations=45, scale=1)
             for node, pt in xy.items():
                 output[node] = {"x": round(offset + 230 + float(pt[0])*175, 2), "y": round(235 + float(pt[1])*165, 2)}

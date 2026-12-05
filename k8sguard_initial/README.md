@@ -138,8 +138,34 @@ Use `kubectl config get-contexts` to find your actual context. The collector
 reads Pods, Namespaces, ServiceAccounts, deployments, daemonsets, statefulsets,
 Jobs/CronJobs, RBAC objects, and NetworkPolicies; it does **not** apply objects
 or collect secrets' values. It does not yet enumerate arbitrary CRD instances.
-It warns when permissions or API calls prevent complete collection. Do not
-publish scan outputs without reviewing sensitive resource metadata.
+Set `--include-operators` for the CLI or `K8SGUARD_INCLUDE_OPERATORS=1` for the
+backend to enable these additional list-only requests.
+
+| Operator API | Versions | Resources | Reference evidence |
+| --- | --- | --- | --- |
+| `cert-manager.io` | `v1` | Certificate, Issuer, ClusterIssuer | `Certificate.spec.issuerRef` |
+| `external-secrets.io` | `v1`, then `v1beta1` if unavailable | ExternalSecret, SecretStore, ClusterSecretStore | `ExternalSecret.spec.secretStoreRef` |
+
+Grant `list` to the scanner identity for the exact group and resource plural
+for each enabled type. The collector uses all-namespace lists and retains the
+object identity and supported reference fields from these resources. An
+unavailable API or denied list is reported in `collection_errors` and sets
+`collection_partial` in the result. Review exports for sensitive resource
+metadata before sharing them.
+
+Graph IDs retain `Kind/namespace/name` for recognized groups and qualify
+other groups as `Kind.group/namespace/name`. API versions in the same group
+share the Kubernetes resource identity. A reference with an explicit group
+must resolve in that group, and missing targets remain unresolved.
+
+| Module A area | Supported checks | Coverage boundary |
+| --- | --- | --- |
+| Offline input | Individual YAML or JSON Kubernetes objects, up to 2 MiB and 100 nonempty documents | Objects require `apiVersion`, `kind`, and `metadata.name`; general CR schema validation is outside this scanner |
+| RBAC | Supplied Roles, ClusterRoles and bindings; explicit ServiceAccount effective grants with scope, API groups, subresources and resource names | Other subject types are shown as bindings without effective-access analysis; unresolved roles are reported |
+| Workloads | Pod, Deployment, DaemonSet, StatefulSet, ReplicaSet, Job and CronJob pod specs | ReplicaSets are accepted offline; the built-in live list covers the other six kinds |
+| NetworkPolicy | Policy inventory and modeled pod-to-pod TCP allowance on ports 80/443 from supplied Pods and Namespaces | Named ports, Service routing and CNI enforcement require separate evidence |
+| Operators | Known reference fields in supplied manifests; opt-in live collection uses the table above | A resolved reference establishes the configuration relationship; live controller behavior requires separate evidence |
+| Review and export | Graph and finding evidence, collection warnings, and JSON scan export | Scan history is held in backend process memory |
 
 Run tests: `cd backend && python -m pytest tests -q`.
 
@@ -159,17 +185,17 @@ See `evaluation/KUBESCAPE_COMPARISON_PROTOCOL.md` and `evaluation/MID_EVAL_EVIDE
 
 ## Local live-cluster frontend scan (Stage 10 integration)
 
-Run **both kind/kubectl and the FastAPI backend inside WSL2**. Check `kubectl get nodes` first.
+Run kind, kubectl and the FastAPI backend in the supported Ubuntu VM or WSL2 environment. Select the intended lab context explicitly.
 
 ```bash
 cd backend
 source .venv/bin/activate
-export K8SGUARD_CONTEXT="$(kubectl config current-context)"
+export K8SGUARD_CONTEXT=kind-k8sguard-m0
 export K8SGUARD_LOCAL_SCAN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 echo "$K8SGUARD_LOCAL_SCAN_TOKEN"  # copy privately into the frontend's password field
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Run the React frontend (`npm install && npm run dev` in `frontend`). Open the local URL, paste the token into **Local scan token**, click **Scan Live Cluster**, and navigate to **Attack Graph**. Token is held only in component memory, cleared on successful request; never commit it or expose the backend publicly. Keep the backend bound to 127.0.0.1. The live API runs the existing `collect_snapshot(context=...)` and `analyze(...)` pipeline and stores the result in the same in-memory scan registry as manifest uploads. Collection warnings are shown, and a partial snapshot is not proof of cluster security. Dynamic CRD instances are not collected yet. On a backend restart, in-memory scans disappear.
+Run the React frontend (`npm install && npm run dev` in `frontend`). Open the local URL, paste the token into **Local scan token**, click **Scan Live Cluster**, and navigate to **Attack Graph**. Token is held only in component memory, cleared on successful request; never commit it or expose the backend publicly. Keep the backend bound to 127.0.0.1. The live API runs the existing `collect_snapshot(context=...)` and `analyze(...)` pipeline and stores the result in the same in-memory scan registry as manifest uploads. Collection warnings are shown, and a partial snapshot is not proof of cluster security. The Operator allowlist is opt-in as described above. On a backend restart, in-memory scans disappear.
 
 Tests: `cd backend && python -m pytest tests -q`. A frontend production build remains to be checked on your machine if npm cannot download packages here.

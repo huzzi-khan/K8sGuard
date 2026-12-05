@@ -18,3 +18,39 @@ def test_existing_resource_type_is_preserved():
     result = normalize_resource(item, 'pods')
     assert result['kind'] == 'Custom'
     assert result['apiVersion'] == 'example.io/v1'
+
+
+def test_operator_collection_is_allowlisted_and_reports_visibility():
+    from kubernetes.client.exceptions import ApiException
+    from app.cluster_collect import collect_operator_resources
+
+    class CustomAPI:
+        def __init__(self):
+            self.calls = []
+
+        def list_cluster_custom_object(self, group, version, plural, *, _request_timeout):
+            self.calls.append((group, version, plural))
+            if plural == 'clusterissuers':
+                raise ApiException(status=403, reason='internal detail')
+            if version == 'v1' and group == 'external-secrets.io':
+                raise ApiException(status=404)
+            if plural == 'externalsecrets':
+                return {'items': [{
+                    'metadata': {'name': 'demo', 'namespace': 'lab', 'annotations': {'private': 'ignored'}},
+                    'spec': {'secretStoreRef': {'name': 'store', 'kind': 'ClusterSecretStore'},
+                             'data': [{'remoteRef': {'key': 'ignored'}}]},
+                }]}
+            return {'items': []}
+
+    api = CustomAPI()
+    objects, errors = collect_operator_resources(api)
+    assert {plural for _, _, plural in api.calls} == {
+        'certificates', 'issuers', 'clusterissuers', 'externalsecrets', 'secretstores', 'clustersecretstores',
+    }
+    assert errors == ['clusterissuers.cert-manager.io: Kubernetes API HTTP 403']
+    assert objects == [{
+        'apiVersion': 'external-secrets.io/v1beta1',
+        'kind': 'ExternalSecret',
+        'metadata': {'name': 'demo', 'namespace': 'lab'},
+        'spec': {'secretStoreRef': {'name': 'store', 'kind': 'ClusterSecretStore'}},
+    }]

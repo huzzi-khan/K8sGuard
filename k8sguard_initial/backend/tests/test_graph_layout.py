@@ -13,3 +13,10 @@ def test_analysis_includes_layout():
     docs=[{"apiVersion":"v1","kind":"Pod","metadata":{"name":"a","namespace":"demo"},"spec":{"containers":[{"name":"web","image":"nginx"}]}}]
     r=analyze(docs)
     assert set(r["graph_layout"])=={n["id"] for n in r["nodes"]}
+
+
+def test_positions_ignore_graph_insertion_order():
+    nodes = [{"id": node} for node in ("a", "b", "c", "d")]
+    edges = [{"source": source, "target": target} for source, target in
+             (("a", "b"), ("b", "c"), ("b", "d"))]
+    assert positions(nodes, edges) == positions(list(reversed(nodes)), list(reversed(edges)))
