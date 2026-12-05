@@ -1,8 +1,35 @@
 # K8sGuard verification — 2026-12-05
 
-## VM rerun — 2026-12-05
+## Current Module A acceptance — 2026-12-05
 
-The checkout stayed on `milestone-0-1-validation` at `9bddc02550efc18cc7fc291e7d7bec7d150f4206`. The three imported working-tree edit hashes below match before and after the rerun. Results for the working tree include the acceptance fixes described here. GitHub CI results apply to the committed revision.
+**Pass within the documented scope.** The tested application revision is `356797e` on `milestone-0-1-validation`. The following evidence covers the offline analyzer, read-only collection on kind v1.34.3, and the documented dashboard and export workflow.
+
+- `lab.sh verify`, `lab.sh verify-runtime` and `lab.sh verify-app` passed. The app run passed 95 backend tests, API and fixture smoke, evidence generation and the production frontend build. The live read-only scan reported zero collection errors. Firefox verified upload recovery, graph filtering and inspection, findings, JSON export and partial-collection warnings.
+- The Operator check used six synthetic CRD endpoints for cert-manager and External Secrets. It verified list-only RBAC, the two reference fields, External Secrets v1beta1 fallback and partial visibility on denied lists. Controller reconciliation and broader Operator schemas were outside the exercise.
+- The [support matrix](../k8sguard_initial/README.md) describes the supported RBAC subjects, NetworkPolicy cases and Operator scope. Supervisor approval of the FastAPI/React architecture remains unverified.
+
+| Requirement | Verdict in documented scope | Acceptance evidence |
+| --- | --- | --- |
+| FR-A01 | Pass | HTTP YAML upload returned 200. |
+| FR-A02 | Pass | Malformed input, an upload above 2 MiB and 101 documents all returned 422. A valid upload succeeded afterward. |
+| FR-A03 | Pass | Both bundled valid fixtures returned resources, graph and findings. |
+| FR-A04 | Pass | RBAC regression cases cover scope, resource names, wildcard, group and missing references for explicit ServiceAccount grants. |
+| FR-A05 | Pass | Regression tests and fixture scans reported risky grants and workload settings. |
+| FR-A06 | Pass | Same-kind, same-name resources across API groups stayed distinct, while references pointed at the correct group. |
+| FR-A07 | Pass | Regression checks verified conditional evidence and uncertainty when credential prerequisites were missing. |
+| FR-A08 | Pass | NetworkPolicy semantic tests and the Calico ingress fixture passed for their respective coverage. |
+| FR-A09 | Pass | Live scanner resolved both synthetic Operator references using the list-only allowlist. |
+| FR-A10 | Pass | Framework annotations and CIS-aligned local check regressions passed. |
+| FR-A11 | Pass | Firefox displayed scan results, findings, and inspector evidence, and downloaded the JSON result. |
+| FR-A12 | Pass | Firefox filtered the graph and opened the selected node's inspector. |
+| FR-A13 | Pass | The explicitly scoped kind live scan completed with list-only credentials. |
+| FR-A14 | Pass | The HTTP check returned 403 without the token, and regression checks cover wrong token and missing explicit context. |
+| FR-A15 | Pass | Loopback health, scan, graph and findings endpoints were exercised. |
+| FR-A16 | Pass | The partial Operator scan retained built-in results and disclosed denied lists and coverage limits in the API and dashboard. |
+
+## Supporting lab and application evidence
+
+The initial VM rerun was conducted from the import revision `9bddc02550efc18cc7fc291e7d7bec7d150f4206` with working-tree changes later committed in `356797e`. The historical hosted CI result below applies to the import revision.
 
 - Docker Engine 29.10.1 responded from the session. HTTPS reached GitHub and its raw and release hosts, the Kubernetes and Helm download hosts, Docker Hub, Quay, GHCR, the Helm chart index, PyPI and npm. Registry probes accepted the authentication challenge as reachability evidence. kind, kubectl and Helm passed their published SHA-256 checks.
 - The app runtimes were installed under `~/.local/k8sguard-runtimes/bin` using Python 3.11.18, Node 22.23.5 and npm 10.9.9. The [Python resolution](milestone-0/python-3.11-constraints.txt) records the clean Ubuntu amd64 install. `pip check` passed.
@@ -34,32 +61,12 @@ The original Falco chart 9.1.0 started Falco 0.44.1, which failed to load the mo
 
 The final `up → verify → falco → verify-runtime → verify-app` sequence exited successfully. The working tree passed 95 regression tests, compilation, API and fixture smoke, evidence generation, `npm ci` and the Vite production build. Pytest emitted a Starlette deprecation warning for the `httpx` test client. The read-only live scan found the echo pod and returned 254 resources, 281 graph nodes, 155 findings and zero collection errors. The scanner could list pods, and authorization denied Deployment creation and Secret reads. The lab remains running for the next milestone.
 
-| Requirement | Verdict in documented scope | Acceptance evidence |
-| --- | --- | --- |
-| FR-A01 | Pass | HTTP YAML upload returned 200. |
-| FR-A02 | Pass | Malformed input, an upload above 2 MiB and 101 documents all returned 422. A valid upload succeeded afterward. |
-| FR-A03 | Pass | Both bundled valid fixtures returned resources, graph and findings. |
-| FR-A04 | Pass | RBAC regression cases cover scope, resource names, wildcard, group and missing references for explicit ServiceAccount grants. |
-| FR-A05 | Pass | Regression tests and fixture scans reported risky grants and workload settings. |
-| FR-A06 | Pass | Same-kind, same-name resources across API groups stayed distinct, while references pointed at the correct group. |
-| FR-A07 | Pass | Regression checks verified conditional evidence and uncertainty when credential prerequisites were missing. |
-| FR-A08 | Pass | NetworkPolicy semantic tests and the Calico ingress fixture passed for their respective coverage. |
-| FR-A09 | Pass | Live scanner resolved both synthetic Operator references using the list-only allowlist. |
-| FR-A10 | Pass | Framework annotations and CIS-aligned local check regressions passed. |
-| FR-A11 | Pass | Firefox displayed scan results, findings, and inspector evidence, and downloaded the JSON result. |
-| FR-A12 | Pass | Firefox filtered the graph and opened the selected node's inspector. |
-| FR-A13 | Pass | The explicitly scoped kind live scan completed with list-only credentials. |
-| FR-A14 | Pass | The HTTP check returned 403 without the token, and regression checks cover wrong token and missing explicit context. |
-| FR-A15 | Pass | Loopback health, scan, graph and findings endpoints were exercised. |
-| FR-A16 | Pass | The partial Operator scan retained built-in results and disclosed denied lists and coverage limits in the API and dashboard. |
+## Historical verification — superseded by the current verdict
 
-Project evidence supports the current FastAPI/React implementation. Supervisor approval of the architecture change is still unverified.
-
-## Earlier verification record
 
 The imported source revision is `9bddc02550efc18cc7fc291e7d7bec7d150f4206`. The test snapshot was taken with `git archive HEAD` before edits. The working branch is `milestone-0-1-validation` at that same commit. The offline rerun overlaid three working-tree edits on that revision. Tested Git blobs were `c66ddc9bee7687b60adb485224062275f243a42e` for the evidence generator, `64380a9a41eb8e5274239ed3cbd035a34fa788c6` for graph layout and `8cdb984601aeba2c9259a15a3d40b2839b167305` for its regression test. Lab assets are working-tree additions. No changes were committed or pushed.
 
-## Milestone 0 — VM integration
+### Historical milestone 0 — VM integration
 
 The user reported successful checksum verification in the regular Ubuntu terminal. The managed session independently ran the installed kind v0.31.0, kubectl v1.34.3 and Helm v3.19.0. The lab targets cluster `k8sguard-m0`, context `kind-k8sguard-m0` and a loopback Kubernetes API.
 
@@ -75,7 +82,7 @@ The user reported successful checksum verification in the regular Ubuntu termina
 
 The managed session also failed DNS resolution for GitHub raw content and Docker Hub. The regular VM terminal has reported Docker and HTTPS access. Follow the [lab runbook](milestone-0/README.md) to collect live evidence there.
 
-## Milestone 1 — imported project and CI
+### Historical milestone 1 — imported project and CI
 
 Git history and remote configuration were readable. Imported `main` and the local tracking ref `origin/main` both pointed to the tested commit. `origin` is the configured GitHub remote `huzzi-khan/K8sGuard`. The remote head and a workflow run for the revision could not be confirmed. Both `git ls-remote` and `gh run list` failed to connect, and the workflow and commit pages were inaccessible via search. The [workflow](../.github/workflows/ci.yml) uses Python 3.11 and Node 22, with separate regression, API smoke and frontend jobs and repository-content read permissions. The history filename check found no paths matching common token, kubeconfig, env, private-key or raw-audit filenames. That check only covers filenames.
 
@@ -90,9 +97,9 @@ Git history and remote configuration were readable. Imported `main` and the loca
 
 Reproduce the generator from `k8sguard_initial/` after installing backend requirements with `python evaluation/generate_evidence.py --output-dir "$(mktemp -d)"`. Verify that `invalid_fixture.status` is `rejected` and that the summary has two valid fixture rows.
 
-## Milestone 2 — Module A acceptance
+### Historical milestone 2 — Module A acceptance
 
-Overall verdict is **fail for the full Milestone 2 acceptance surface**, with further checks blocked. The scoped verdicts below use the FR-A identifiers in Table 4.2 of the [mid-evaluation report](../../F26_112_i236123_i232100.pdf), reconciled with the [final proposal file](../../../Defence/FYP_Proposal_Final.docx) and the [build brief](../docs/K8sGuard-Agent-Brief.md). The report documents the Streamlit-to-FastAPI/React change. Supervisor approval of that change remains unverified. The implementation evidence is from the imported revision above, with the layout and evidence-generator fixes identified above.
+At the time, the verdict was **fail for the full Milestone 2 acceptance surface**, with further checks blocked. The scoped verdicts below use the FR-A identifiers in Table 4.2 of the [mid-evaluation report](../../F26_112_i236123_i232100.pdf), reconciled with the [final proposal file](../../../Defence/FYP_Proposal_Final.docx) and the [build brief](../docs/K8sGuard-Agent-Brief.md). The report documents the Streamlit-to-FastAPI/React change. Supervisor approval of that change remains unverified. The implementation evidence is from the imported revision above, with the layout and evidence-generator fixes identified above.
 
 | ID | Requirement | Verdict | Evidence |
 | --- | --- | --- | --- |
@@ -113,7 +120,7 @@ Overall verdict is **fail for the full Milestone 2 acceptance surface**, with fu
 | FR-A15 | Return health, scan, findings and graph API data | Blocked | Endpoint regression and HTTP smoke checks are pending. |
 | FR-A16 | Preserve unresolved evidence and expose limitations | Pass | Offline tests retained unresolved references, unknown network cases and unverified credential attribution. Disclosure of partial live collection remains pending. |
 
-Close the following in order before Module B.
+The initial review identified the following follow-up work.
 
 1. Record the six VM lab verdicts and run the application and CI checks on the verified cluster.
 2. Resolve graph identity across API groups and rerun reference and graph checks against same-named resources. Verify the approved live Operator allowlist, RBAC and partial-visibility reporting.
