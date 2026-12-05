@@ -2,7 +2,7 @@
 
 **Checkpoint · 2026-12-06 · `milestone-4-rbac-review`**
 
-Module A passed its documented scope and remains under review in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). This branch is stacked on the verified Module B Runtime Baseline checkpoint `44cb2b8`. Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
+Module A passed its documented scope and was merged into main in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). This branch is stacked on the verified Module B Runtime Baseline checkpoint `44cb2b8`. Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
 
 ## First Module C RBAC review
 
