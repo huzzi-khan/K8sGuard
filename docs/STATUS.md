@@ -4,6 +4,34 @@
 
 Module A passed its documented scope and was merged into main in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). This branch is stacked on the verified Module B Runtime Baseline checkpoint `44cb2b8`. Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
 
+## Policy Review and lab admission
+
+Tested implementation `9531e6b`. Policy Review reads the imported version 1
+baseline and runs the existing RBAC engine on the uploaded snapshot. It shows
+retain, propose and defer decisions, with risk and confidence as separate
+fields. The observation window, reasons and proposed diff are visible.
+
+Firefox verified all three goals in the controlled demo. `routine-settings`
+was retained, `legacy-settings` showed a diff that preserved two other modeled
+grants, and `maintenance-settings` was deferred because its CronJob had no
+scheduled opportunity in the window. The existing kind API **accepted** the
+proposed Role in a server-side dry-run create because the fixture Role was
+absent. A variant with an invalid label returned **HTTP 422** and the UI showed
+**Rejected**. The lab namespace's Role inventory was identical before and after.
+
+The offline result checks which modeled grants change in the supplied
+snapshot. The admission result checks whether the lab API accepts the proposed
+Role for the displayed operation. A replace check requires the live rules to
+match the reviewed rules and carries the live resource version. The UI also
+reports unavailable checks when the lab is disabled, unverifiable, unreachable,
+or the live rules have drifted.
+
+All 123 backend tests, API smoke, the locked frontend build and the Firefox
+check passed. See the [demo commands](../lab/milestone-0/README.md#inspect-an-rbac-policy-review)
+for reproduction. The lab check is limited to the verified local kind context
+and its fixture namespace. Policy application, wider RBAC and NetworkPolicy
+recommendations are subsequent work.
+
 ## First Module C RBAC review
 
 Tested engine and verification revision `cada7f4`. The review joins Module A permission records to the version 1 baseline using service account, namespace, API group, resource, verb and object name. It reports the exposure of retaining each grant separately from confidence in changing it. The proposal is a unified diff and an offline reanalysis result.
@@ -32,4 +60,4 @@ All 119 backend tests and API smoke checks passed locally. The evaluation comman
 
 ## Limits
 
-The diff gate covers one explicit named ConfigMap GET rule in a namespaced Role with a single ServiceAccount binding. A fixture or reviewer must declare coverage for the exact source, window and read scope. Replay coverage by itself leaves live capture completeness unknown. Shared or overlapping grants, ambiguous attribution, audit gaps and unresolved static references defer changes. The confidence labels are rules for review. Validation is offline over the supplied Module A snapshot. This checkpoint generates a review artifact and performs no cluster writes. NetworkPolicy recommendations, server-side checks, approval and policy application remain later work.
+The diff gate covers one explicit named ConfigMap GET rule in a namespaced Role with a single ServiceAccount binding. A fixture or reviewer must declare coverage for the exact source, window and read scope. Replay coverage by itself leaves live capture completeness unknown. Shared or overlapping grants, ambiguous attribution, audit gaps and unresolved static references defer changes. The confidence labels are rules for review. Validation is offline over the supplied Module A snapshot. This checkpoint generates a review artifact and performs no cluster writes. NetworkPolicy recommendations, approval and policy application remain later work.

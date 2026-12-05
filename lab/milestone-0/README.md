@@ -234,6 +234,47 @@ python evaluation/verify_runtime_baseline_browser.py --live-report /private/base
 With Snap Firefox, use a report path visible to the Snap. Keep imported
 reports, browser profiles, API logs and any raw evidence out of the checkout.
 
+## Inspect an RBAC Policy Review
+
+From the repository root, with the backend environment and the lab tools on
+PATH, generate the three synthetic inputs. This creates local files only.
+
+```bash
+umask 077
+private_dir=$(mktemp -d)
+PYTHONPATH=k8sguard_initial/backend python k8sguard_initial/evaluation/rbac_review_check.py --lab-inputs "$private_dir"
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+K8SGUARD_ENABLE_LAB_DRY_RUN=1 python -m uvicorn app.main:app --app-dir k8sguard_initial/backend --host 127.0.0.1 --port 8000
+```
+
+Start the existing React frontend on port 5173. Import `baseline.json` in
+**Runtime Baseline**, then import `manifests.yaml` and `coverage.json` in
+**Policy Review** and select **Generate review**. In the proposed removal,
+select **Validate in kind lab**. The browser verification automates those
+steps against a fresh API process:
+
+```bash
+geckodriver --host 127.0.0.1 --port 4445
+# In another terminal with the same private input directory and Python environment
+python k8sguard_initial/evaluation/verify_policy_review_browser.py "$private_dir"
+```
+
+For Snap Firefox, use a private directory visible to the browser and driver.
+The verifier also imports a variant with an invalid label to exercise the
+rejected state.
+
+Review generation uses the current baseline and stores the result in memory.
+Only server-generated proposals for the `k8sguard-m0` namespace are sent to
+the verified `kind-k8sguard-m0` API. The optional check uses
+`dryRun=All`. A missing Role is checked with dry-run create. For an existing
+Role the backend compares the current rules with the reviewed input and uses
+the live resource version for dry-run replace. The demo Role is absent, so
+its accepted result covers creation of the proposed Role rules. The browser
+shows the operation and the admission result separately from Module A's
+offline grant reanalysis. Querying the Role inventory before and after the
+demo confirms that the checks leave it unchanged. Keep the opt-in API bound
+to loopback.
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.
