@@ -65,6 +65,175 @@ The command stops its app processes and removes the temporary kubeconfig on exit
 
 In a VM terminal with authenticated GitHub access, `gh run list --commit "$(git rev-parse HEAD)" --limit 5` lists visible workflow runs for the current commit. A source review or a local reproduction of job commands provides separate evidence.
 
+## Replay one workload's API audit evidence
+
+With the existing kind lab ready and Python 3.11 on PATH, run this from
+`lab/milestone-0/`.
+
+```bash
+./lab.sh verify-audit-replay
+```
+
+The probe creates a short-lived Pod with its own ServiceAccount and list of
+allowed object names in RBAC. It reads two harmless ConfigMaps over the
+Kubernetes API using the mounted service-account identity and cluster CA.
+The first GET returns 200 and the second returns 403. The script filters the
+private control-plane audit log to the probe's two completed requests, runs
+replay with that input once and twice, and requires byte-identical reports.
+It prints a short metadata report and cleans up the probe and temporary files.
+
+To replay the committed synthetic example offline, run from
+`k8sguard_initial/backend/`. Passing the same file again exercises deduplication.
+
+```bash
+python3.11 -m app.audit_replay --source synthetic-kind \
+  --start 2026-12-05T12:00:00Z --end 2026-12-05T12:01:00Z \
+  ../fixtures/audit_replay.jsonl ../fixtures/audit_replay.jsonl
+```
+
+Each run rebuilds a JSON report for one declared source and a half-open UTC
+window over audit stage timestamps. It keeps distinct stages and deduplicates
+by audit ID and stage within that source. Conflicting versions of the same
+event stage are flagged and excluded from counts. A completed request with an
+explicit authorization allow or successful HTTP status can count when the
+principal and resource permission can be identified. An explicit forbid or
+HTTP 401/403 is recorded as denied. The HTTP status stays separate from
+authorization evidence, so an explicit allow can accompany a resource lookup
+that returns 404. Impersonation, incomplete stages, and incomplete permission
+fields remain visible. The empty API group means Kubernetes core.
+
+The lab policy covers ConfigMap GETs in the fixture namespace. The verifier
+narrows its input to two requests. A replay reports the supplied input, with
+cluster capture completeness marked unknown. Live log following, durable
+checkpoints, coverage of other request classes, and workload ownership beyond
+the service-account identity require further work.
+
+## Add Job and CronJob context to audit replay
+
+Run the scheduling probe from `lab/milestone-0/` with Python 3.11 and the
+backend requirements installed. It waits for the next configured UTC minute.
+
+```bash
+./lab.sh verify-audit-schedule
+```
+
+The probe runs a scheduled Job and a manual Job under the same service account.
+A second CronJob is suspended and supplies a nominal time with no observed run.
+The script takes a read-only metadata snapshot, then deliberately omits the
+manual Job from a copy. The complete snapshot verifies both Pod-to-Job links.
+The partial snapshot retains both API requests and leaves the missing
+ownership link uncertain. The probe compares one input replay with duplicate
+input and cleans up all lab fixtures.
+
+For offline use, append `--workload-snapshot /private/workloads.json` to the
+existing replay command. The JSON object has a `source` matching `--source`,
+a UTC `captured_at` at or after the observation window, and an `items` array
+of v1 Pods and batch/v1 Jobs and CronJobs. Keep their metadata, including
+creation times, UIDs and controller references. Also keep Pod
+`spec.serviceAccountName`, Job `status.startTime` and the scheduled timestamp
+annotation, and CronJob `spec.schedule`, `spec.timeZone` and `spec.suspend`.
+Credentials, container specs and unrelated audit metadata are unnecessary.
+
+`schedule_context` separates three observations:
+
+- **Scheduled opportunities** are nominal times calculated from the captured
+  CronJob specification, at or after creation. Suspension at capture is
+  recorded separately. Evaluation requires an explicit IANA time zone, a
+  supported five-field cron expression or common calendar alias, and a window
+  of up to seven days without a time-zone offset transition.
+- **Observed runs** are retained Jobs with a start time inside the replay
+  window. An opportunity is matched to a run using the controller's scheduled
+  timestamp annotation and verified CronJob ownership. A Job start records
+  controller processing. A retained snapshot can miss deleted Jobs and
+  cannot establish when historical schedule settings changed.
+- **Observed API use** retains the original audit report and counts. The
+  optional attribution joins the audit authentication Pod UID to the snapshot
+  Pod and verifies both controller references by namespace, kind, name and
+  UID. Shared identities without a Pod UID and missing owners remain
+  uncertain. Each verified attribution records whether the event counted as
+  permission use.
+
+See [Kubernetes CronJob behavior](https://v1-34.docs.kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/)
+and [service-account credential metadata](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/).
+
+## Replay a Falco workload baseline
+
+After loading Python 3.11 and installing the backend requirements, run from
+`lab/milestone-0/` in the existing kind lab.
+
+```bash
+./lab.sh falco
+./lab.sh verify-falco-baseline
+```
+
+The probe starts a CronJob and waits for its UTC schedule. Its API container
+reads a fixture ConfigMap. Its runtime container starts `cat` and uses BusyBox
+`wget` to fetch the echo Pod on port 8080. The verifier checks the expected
+HTTP content, captures the two scoped Falco alerts, takes a workload snapshot,
+and compares the baseline with audit-only replay. It then replays both inputs
+twice and requires the same JSON result. The temporary files and probe resources
+are removed at the end. The existing lab stays running.
+
+For offline replay from `k8sguard_initial/backend/`:
+
+```bash
+python3.11 -m app.falco_baseline --source kind-k8sguard-m0/configmap-get \
+  --falco-source kind-k8sguard-m0/falco \
+  --start "$window_start" --end "$window_end" \
+  --workload-snapshot "$private_snapshot" \
+  --audit-file "$private_audit_jsonl" --falco-file "$private_falco_jsonl"
+```
+
+Use the same workload snapshot format as audit replay and include current Pod
+container status names and IDs. Capture the snapshot after the window, from
+the same cluster, before the Pods are deleted. Either file flag may be repeated.
+The output reports audit use, scheduled opportunities and observed runs,
+process observations, and TCP connections as separate evidence. Falco alerts
+are attributed through a Pod UID or unique container ID or prefix, checked
+against any other identity fields that are present. Pod names alone are
+insufficient. Unmatched alerts and incomplete fields stay visible. Unknown
+rules and malformed lines are counted separately, and normalized duplicate
+alerts collapse without losing nanosecond distinctions.
+
+The verified TCP case is one successful outbound IPv4 connect by BusyBox
+`wget` to another Pod on TCP port 8080. This is rule-matched connect metadata.
+Ingress, UDP, IPv6, failed connections, traffic volume and completeness are
+outside this check. Likewise the process count covers the lab's `cat` rule.
+Kubernetes audit remains the source of API permission-use counts.
+[Falco supported fields](https://falco.org/docs/rules/supported-fields/)
+
+## Inspect a replay report in Runtime Baseline
+
+Generate a complete normalized report from the live demo. Keep the file in a
+private local directory. The default verifier output remains a short summary.
+
+```bash
+umask 077
+private_dir=$(mktemp -d)
+./lab.sh verify-falco-baseline --report > "$private_dir/baseline.json"
+```
+
+Start the FastAPI API and React frontend on loopback as described in the
+[application README](../../k8sguard_initial/README.md). Open **Runtime
+Baseline**, import the JSON report, and select the CronJob ending in
+`-active`. Compare the API permission-use count, the nominal slot and
+matching Job start, the process alert, and the echo endpoint in the TCP
+alert. The synthetic `k8sguard_initial/fixtures/runtime_baseline_synthetic.json`
+report includes an API request without Pod UID evidence and a Falco alert
+with insufficient identity metadata for the coverage section.
+
+The repeatable browser check uses Firefox and geckodriver. Run it against a
+fresh local API process so it can check the initial empty state.
+
+```bash
+geckodriver --host 127.0.0.1 --port 4445
+# From k8sguard_initial/ in another terminal, with the backend environment active
+python evaluation/verify_runtime_baseline_browser.py --live-report /private/baseline.json
+```
+
+With Snap Firefox, use a report path visible to the Snap. Keep imported
+reports, browser profiles, API logs and any raw evidence out of the checkout.
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.

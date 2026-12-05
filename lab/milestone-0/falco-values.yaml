@@ -8,14 +8,14 @@ customRules:
   milestone-0.yaml: |-
     - rule: K8sGuard benign process probe
       desc: Observe a BusyBox cat process in the lab client pod
-      condition: evt.type in (execve, execveat) and evt.dir=< and proc.name=cat and k8s.ns.name=k8sguard-m0 and k8s.pod.name=allowed
-      output: "K8sGuard process (namespace=%k8s.ns.name pod=%k8s.pod.name container=%container.id process=%proc.name)"
+      condition: evt.type in (execve, execveat) and evt.dir=< and proc.name=cat and k8s.ns.name=k8sguard-m0 and (k8s.pod.name=allowed or (k8s.pod.name startswith "audit-falco-" and container.name=runtime-client))
+      output: "K8sGuard process (namespace=%k8s.ns.name pod=%k8s.pod.name container=%container.id syscall=%evt.type process=%proc.name)"
       priority: NOTICE
       tags: [k8sguard_lab]
 
     - rule: K8sGuard benign HTTP connect
       desc: Observe a client connect to the lab HTTP port
-      condition: evt.type=connect and evt.dir=< and proc.name=wget and fd.type=ipv4 and fd.rport=8080 and k8s.ns.name=k8sguard-m0 and k8s.pod.name=allowed
-      output: "K8sGuard connect (namespace=%k8s.ns.name pod=%k8s.pod.name container=%container.id destination=%fd.rip port=%fd.rport result=%evt.res)"
+      condition: evt.type=connect and evt.dir=< and proc.name=wget and fd.type=ipv4 and fd.l4proto=tcp and fd.rport=8080 and k8s.ns.name=k8sguard-m0 and (k8s.pod.name=allowed or (k8s.pod.name startswith "audit-falco-" and container.name=runtime-client))
+      output: "K8sGuard connect (namespace=%k8s.ns.name pod=%k8s.pod.name container=%container.id syscall=%evt.type protocol=%fd.l4proto destination=%fd.rip port=%fd.rport result=%evt.res)"
       priority: NOTICE
       tags: [k8sguard_lab]
