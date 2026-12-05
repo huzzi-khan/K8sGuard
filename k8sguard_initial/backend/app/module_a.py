@@ -8,14 +8,51 @@ from typing import Any
 import networkx as nx
 
 WORKLOADS = {'Pod', 'Deployment', 'DaemonSet', 'StatefulSet', 'Job', 'CronJob', 'ReplicaSet'}
-CLUSTER_KINDS = {'Namespace', 'ClusterRole', 'ClusterRoleBinding', 'CustomResourceDefinition', 'Node', 'PersistentVolume', 'StorageClass', 'ClusterIssuer', 'ClusterSecretStore'}
+CLUSTER_KINDS = {
+    'Namespace', 'ClusterRole', 'ClusterRoleBinding', 'CustomResourceDefinition',
+    'Node', 'PersistentVolume', 'StorageClass', 'ClusterIssuer', 'ClusterSecretStore',
+}
+KIND_GROUPS = {
+    **dict.fromkeys(('Pod', 'Namespace', 'ServiceAccount', 'Node', 'PersistentVolume'), ''),
+    **dict.fromkeys(('Deployment', 'DaemonSet', 'StatefulSet', 'ReplicaSet'), 'apps'),
+    **dict.fromkeys(('Job', 'CronJob'), 'batch'),
+    **dict.fromkeys(('Role', 'ClusterRole', 'RoleBinding', 'ClusterRoleBinding'), 'rbac.authorization.k8s.io'),
+    **dict.fromkeys(('Certificate', 'Issuer', 'ClusterIssuer'), 'cert-manager.io'),
+    **dict.fromkeys(('ExternalSecret', 'SecretStore', 'ClusterSecretStore'), 'external-secrets.io'),
+    'NetworkPolicy': 'networking.k8s.io',
+    'StorageClass': 'storage.k8s.io',
+    'CustomResourceDefinition': 'apiextensions.k8s.io',
+}
 REF_KEYS = {'issuerRef', 'secretStoreRef', 'storeRef', 'clusterIssuerRef'}
 
-def namespace(o: dict) -> str:
-    return o.get('metadata', {}).get('namespace', 'default')
 
-def oid(o: dict) -> str:
-    k = o['kind']; return f"{k}/{'cluster' if k in CLUSTER_KINDS else namespace(o)}/{o['metadata']['name']}"
+def namespace(obj: dict) -> str:
+    return obj.get('metadata', {}).get('namespace') or 'default'
+
+
+def api_group(obj: dict) -> str:
+    # In-memory callers may omit type metadata when the kind is already known.
+    version = obj.get('apiVersion')
+    return version.partition('/')[0] if version and '/' in version else (
+        '' if version else KIND_GROUPS.get(obj['kind'], '')
+    )
+
+
+def native_kind(obj: dict) -> bool:
+    return obj['kind'] in KIND_GROUPS and api_group(obj) == KIND_GROUPS[obj['kind']]
+
+
+def resource_namespace(obj: dict) -> str:
+    return 'cluster' if native_kind(obj) and obj['kind'] in CLUSTER_KINDS else namespace(obj)
+
+
+def oid(obj: dict) -> str:
+    kind = obj['kind']
+    group = api_group(obj)
+    # Keep the existing IDs for recognized Kubernetes and Operator types.
+    qualified_kind = f'{kind}.{group}' if group != KIND_GROUPS.get(kind, '') else kind
+    return f"{qualified_kind}/{resource_namespace(obj)}/{obj['metadata']['name']}"
+
 
 def pod_spec(o: dict) -> dict:
     s = o.get('spec') or {}
@@ -57,7 +94,11 @@ def inspect_workloads(docs: list[dict], g: nx.DiGraph, fs: list[dict]) -> None:
 
 def inspect_operator_references(docs: list[dict], g: nx.DiGraph, fs: list[dict]) -> list[dict]:
     """Known reference keys + kind/name resolution. Unresolved candidates are not confirmed edges."""
-    known={oid(o):o for o in docs}; links=[]
+    known = {
+        (api_group(obj), obj['kind'], resource_namespace(obj), obj['metadata']['name']): oid(obj)
+        for obj in docs
+    }
+    links = []
     for o in docs:
         source=oid(o)
         def walk(x: Any, path: str):
@@ -71,12 +112,13 @@ def inspect_operator_references(docs: list[dict], g: nx.DiGraph, fs: list[dict])
                         if not kind:
                             kind={'secretStoreRef':'SecretStore','storeRef':'SecretStore','issuerRef':'Issuer'}.get(k)
                         if not kind: continue
-                        refns=v.get('namespace',namespace(o))
-                        possible=[f'{kind}/{refns}/{v["name"]}',f'{kind}/cluster/{v["name"]}']
-                        target=next((id_ for id_ in possible if id_ in known),None)
+                        group = v.get('group', KIND_GROUPS.get(kind))
+                        refns = v.get('namespace') or namespace(o)
+                        scope = 'cluster' if kind in CLUSTER_KINDS and group == KIND_GROUPS.get(kind) else refns
+                        target = known.get((group, kind, scope, v['name'])) if isinstance(group, str) else None
                         record={'source':source,'reference_field':p,'kind':kind,'name':v['name'],
                                 'target':target,'status':'resolved' if target else 'unresolved',
-                                'cross_scope':bool(target and target.split('/')[1]!=namespace(o))}
+                                'cross_scope':bool(target and scope != namespace(o))}
                         links.append(record)
                         if target:
                             g.add_edge(source,target,relation='operator_reference',field=p,

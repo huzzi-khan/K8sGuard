@@ -1,0 +1,5 @@
+.tools/
+kubeconfig
+*.kubeconfig
+*.token
+audit.jsonl*

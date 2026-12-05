@@ -1,0 +1,11 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sGuardFixtureLabel
+metadata:
+  name: k8sguard-m0-configmaps
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: [k8sguard-m0]
+    kinds:
+      - apiGroups: [""]
+        kinds: [ConfigMap]
