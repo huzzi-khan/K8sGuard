@@ -1,0 +1,330 @@
+{
+  "observation_window": {
+    "start_inclusive": "2026-12-05T12:00:00+00:00",
+    "end_exclusive": "2026-12-05T12:02:00+00:00"
+  },
+  "audit": {
+    "source": "synthetic/audit",
+    "observation_window": {
+      "start_inclusive": "2026-12-05T12:00:00+00:00",
+      "end_exclusive": "2026-12-05T12:02:00+00:00"
+    },
+    "coverage": {
+      "status": "input_only",
+      "cluster_capture_completeness": "unknown",
+      "rejected_input_records": 0,
+      "conflicting_event_stages": 0,
+      "uncertain_attribution": 0,
+      "unknown_outcomes": 0,
+      "missing_permission_fields": 0
+    },
+    "events": [
+      {
+        "audit_id": "one",
+        "stage": "ResponseComplete",
+        "timestamp": "2026-12-05T12:01:20+00:00",
+        "username": "system:serviceaccount:lab:shared",
+        "impersonated_username": null,
+        "attribution": "service_account",
+        "service_account": {
+          "namespace": "lab",
+          "name": "shared"
+        },
+        "api_group": "",
+        "resource": "configmaps",
+        "subresource": null,
+        "namespace": null,
+        "name": null,
+        "verb": "get",
+        "outcome": "allowed",
+        "authorization_decision": null,
+        "status_code": 200
+      },
+      {
+        "audit_id": "unattributed",
+        "stage": "ResponseComplete",
+        "timestamp": "2026-12-05T12:01:20+00:00",
+        "username": "system:serviceaccount:lab:shared",
+        "impersonated_username": null,
+        "attribution": "service_account",
+        "service_account": {
+          "namespace": "lab",
+          "name": "shared"
+        },
+        "api_group": "",
+        "resource": "configmaps",
+        "subresource": null,
+        "namespace": null,
+        "name": null,
+        "verb": "get",
+        "outcome": "allowed",
+        "authorization_decision": null,
+        "status_code": 200
+      }
+    ],
+    "denied_requests": 0,
+    "observed_permission_uses": 2,
+    "permission_usage": [
+      {
+        "username": "system:serviceaccount:lab:shared",
+        "api_group": "",
+        "resource": "configmaps",
+        "subresource": null,
+        "namespace": null,
+        "name": null,
+        "verb": "get",
+        "count": 2
+      }
+    ],
+    "schedule_context": {
+      "snapshot_captured_at": "2026-12-05T12:02:00+00:00",
+      "coverage": "snapshot_only",
+      "schedules": [
+        {
+          "cronjob": {
+            "kind": "CronJob",
+            "namespace": "lab",
+            "name": "nightly",
+            "uid": "cron"
+          },
+          "schedule": "* * * * *",
+          "time_zone": "Etc/UTC",
+          "suspended_at_capture": false,
+          "opportunity_status": "evaluated",
+          "scheduled_opportunities": [
+            {
+              "time": "2026-12-05T12:00:00+00:00",
+              "run_observed": false
+            },
+            {
+              "time": "2026-12-05T12:01:00+00:00",
+              "run_observed": true
+            }
+          ]
+        }
+      ],
+      "observed_runs": [
+        {
+          "job": {
+            "kind": "Job",
+            "namespace": "lab",
+            "name": "nightly-1",
+            "uid": "job"
+          },
+          "cronjob": {
+            "kind": "CronJob",
+            "namespace": "lab",
+            "name": "nightly",
+            "uid": "cron"
+          },
+          "owner_status": "resolved",
+          "started_at": "2026-12-05T12:01:02+00:00",
+          "scheduled_at": "2026-12-05T12:01:00+00:00"
+        }
+      ],
+      "event_attribution": [
+        {
+          "audit_id": "one",
+          "stage": "ResponseComplete",
+          "status": "verified",
+          "pod": {
+            "kind": "Pod",
+            "namespace": "lab",
+            "name": "nightly-1-a",
+            "uid": "pod"
+          },
+          "job": {
+            "kind": "Job",
+            "namespace": "lab",
+            "name": "nightly-1",
+            "uid": "job"
+          },
+          "cronjob": {
+            "kind": "CronJob",
+            "namespace": "lab",
+            "name": "nightly",
+            "uid": "cron"
+          },
+          "reason": "pod_uid_and_controller_references",
+          "counted_permission_use": true
+        },
+        {
+          "audit_id": "unattributed",
+          "stage": "ResponseComplete",
+          "status": "uncertain",
+          "pod": null,
+          "job": null,
+          "cronjob": null,
+          "reason": "pod_uid_unavailable",
+          "candidate_pods": [
+            {
+              "kind": "Pod",
+              "namespace": "lab",
+              "name": "nightly-1-a",
+              "uid": "pod"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "falco": {
+    "source": "synthetic/falco",
+    "coverage": {
+      "cluster_capture_completeness": "unknown",
+      "malformed_records": 0,
+      "unsupported_records": 0,
+      "included_events": 3,
+      "uncertain_attribution": 1,
+      "incomplete_events": 1
+    },
+    "events": [
+      {
+        "timestamp": "2026-12-05T12:01:21.123456700Z",
+        "type": "process_exec",
+        "source": "synthetic/falco",
+        "sensor_type": "syscall",
+        "rule": "K8sGuard benign process probe",
+        "namespace": null,
+        "pod_name": null,
+        "pod_uid": null,
+        "container_id": "123456abcdef",
+        "container_name": null,
+        "syscall": "execve",
+        "process_name": "cat",
+        "missing_fields": [],
+        "attribution": {
+          "status": "verified",
+          "reason": "container_id",
+          "pod": {
+            "kind": "Pod",
+            "namespace": "lab",
+            "name": "nightly-1-a",
+            "uid": "pod"
+          },
+          "workload": {
+            "kind": "CronJob",
+            "namespace": "lab",
+            "name": "nightly",
+            "uid": "cron"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-05T12:01:22.123456701Z",
+        "type": "tcp_connect",
+        "source": "synthetic/falco",
+        "sensor_type": "syscall",
+        "rule": "K8sGuard benign HTTP connect",
+        "namespace": null,
+        "pod_name": null,
+        "pod_uid": null,
+        "container_id": "123456abcdef",
+        "container_name": null,
+        "syscall": null,
+        "destination_ip": "192.0.2.25",
+        "destination_port": 8080,
+        "protocol": "tcp",
+        "result": "SUCCESS",
+        "missing_fields": [],
+        "attribution": {
+          "status": "verified",
+          "reason": "container_id",
+          "pod": {
+            "kind": "Pod",
+            "namespace": "lab",
+            "name": "nightly-1-a",
+            "uid": "pod"
+          },
+          "workload": {
+            "kind": "CronJob",
+            "namespace": "lab",
+            "name": "nightly",
+            "uid": "cron"
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-05T12:01:23.123456702Z",
+        "type": "process_exec",
+        "source": "synthetic/falco",
+        "sensor_type": "syscall",
+        "rule": "K8sGuard benign process probe",
+        "namespace": "lab",
+        "pod_name": "nightly-1-a",
+        "pod_uid": null,
+        "container_id": null,
+        "container_name": null,
+        "syscall": null,
+        "process_name": "cat",
+        "missing_fields": [
+          "pod_uid_or_container_id"
+        ],
+        "attribution": {
+          "status": "uncertain",
+          "reason": "insufficient_identity_metadata"
+        }
+      }
+    ]
+  },
+  "workloads": [
+    {
+      "workload": {
+        "kind": "CronJob",
+        "namespace": "lab",
+        "name": "nightly",
+        "uid": "cron"
+      },
+      "service_accounts": [
+        "system:serviceaccount:lab:shared"
+      ],
+      "api_permission_uses": 1,
+      "api_denied_requests": 0,
+      "process_observations": 1,
+      "tcp_connect_observations": 1,
+      "scheduling": {
+        "configuration": {
+          "cronjob": {
+            "kind": "CronJob",
+            "namespace": "lab",
+            "name": "nightly",
+            "uid": "cron"
+          },
+          "schedule": "* * * * *",
+          "time_zone": "Etc/UTC",
+          "suspended_at_capture": false,
+          "opportunity_status": "evaluated",
+          "scheduled_opportunities": [
+            {
+              "time": "2026-12-05T12:00:00+00:00",
+              "run_observed": false
+            },
+            {
+              "time": "2026-12-05T12:01:00+00:00",
+              "run_observed": true
+            }
+          ]
+        },
+        "observed_runs": [
+          {
+            "job": {
+              "kind": "Job",
+              "namespace": "lab",
+              "name": "nightly-1",
+              "uid": "job"
+            },
+            "cronjob": {
+              "kind": "CronJob",
+              "namespace": "lab",
+              "name": "nightly",
+              "uid": "cron"
+            },
+            "owner_status": "resolved",
+            "started_at": "2026-12-05T12:01:02+00:00",
+            "scheduled_at": "2026-12-05T12:01:00+00:00"
+          }
+        ]
+      }
+    }
+  ]
+}

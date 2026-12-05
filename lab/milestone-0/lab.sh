@@ -299,7 +299,7 @@ case "${1:-}" in
   verify) verify_cluster "${2:-}" ;;
   falco) require kind kubectl; install_falco ;;
   verify-runtime) require kind kubectl jq; local_cluster; verify_runtime ;;
-  verify-falco-baseline) require docker kind kubectl jq; local_cluster; ./verify-audit-schedule.sh "$context" "$namespace" falco ;;
+  verify-falco-baseline) require docker kind kubectl jq; local_cluster; ./verify-audit-schedule.sh "$context" "$namespace" falco "${2:-}" ;;
   verify-audit-schedule) require docker kind kubectl jq; local_cluster; ./verify-audit-schedule.sh "$context" "$namespace" ;;
   verify-audit-replay) require docker kind kubectl jq; local_cluster; ./verify-audit-replay.sh "$context" "$namespace" ;;
   verify-app) require kind kubectl jq; local_cluster; ./verify-app.sh "$context" "$namespace" ;;

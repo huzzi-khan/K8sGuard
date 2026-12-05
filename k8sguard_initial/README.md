@@ -199,3 +199,24 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 Run the React frontend (`npm install && npm run dev` in `frontend`). Open the local URL, paste the token into **Local scan token**, click **Scan Live Cluster**, and navigate to **Attack Graph**. Token is held only in component memory, cleared on successful request; never commit it or expose the backend publicly. Keep the backend bound to 127.0.0.1. The live API runs the existing `collect_snapshot(context=...)` and `analyze(...)` pipeline and stores the result in the same in-memory scan registry as manifest uploads. Collection warnings are shown, and a partial snapshot is not proof of cluster security. The Operator allowlist is opt-in as described above. On a backend restart, in-memory scans disappear.
 
 Tests: `cd backend && python -m pytest tests -q`. A frontend production build remains to be checked on your machine if npm cannot download packages here.
+
+
+## Runtime Baseline API
+
+The local dashboard imports normalized output from `python -m app.falco_baseline`.
+`POST /api/baselines` takes a multipart `file` containing a replay report up
+to 2 MiB. It validates workload identities, event links and evidence counts.
+`GET /api/baselines/current` returns the latest successful import, or JSON
+`null` before any import. Invalid imports return HTTP 422 and preserve the
+current record. The record lives in the API process memory.
+
+The response has `schema_version: 1`, separate audit and Falco sources, the
+observation window, snapshot coverage and capture time, and coverage counters
+and limitations. Each workload uses its Kubernetes kind, namespace, name and
+UID, and contains linked audit evidence, scheduling opportunities and
+observed runs, process alerts and TCP alerts. The audit rows state whether
+they counted as permission use and retain the requesting identity, verb,
+resource group, resource, subresource, namespace and object name. Events
+with unresolved attribution are available at report level. Consumers can
+read this JSON directly with no browser session. See the
+[Runtime Baseline demo](../lab/milestone-0/README.md#inspect-a-replay-report-in-runtime-baseline).

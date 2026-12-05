@@ -13,6 +13,10 @@ python3.11 -c 'import app.audit_schedule' # Fail before creating any fixtures if
 scratch=$(mktemp -d /tmp/k8sguard-audit-schedule.XXXXXX)
 prefix=audit-sched
 if [[ ${3:-} == falco ]]; then prefix=audit-falco; fi
+case ${4:-} in
+  ''|--report) ;;
+  *) printf 'Usage: ./lab.sh verify-falco-baseline [--report]\n' >&2; exit 1 ;;
+esac
 probe="$prefix-$(date +%s)-$RANDOM"
 actor="system:serviceaccount:$namespace:$probe"
 source="$context/configmap-get"
@@ -145,10 +149,15 @@ if [[ "$prefix" == audit-falco ]]; then
        runtime:[[$process,$connect][] | {timestamp,type,container_id,pod:.attribution.pod.name,
          attribution:.attribution.reason,process_name,destination_ip,destination_port,protocol,result}],
        coverage:$report.falco.coverage}
-  ' "$scratch/full.json" || {
+  ' "$scratch/full.json" >"$scratch/summary.json" || {
     jq '{workloads, falco: {coverage: .falco.coverage, events: .falco.events}}' "$scratch/full.json" >&2
     exit 1
   }
+  if [[ ${4:-} == --report ]]; then
+    cat "$scratch/full.json"
+  else
+    cat "$scratch/summary.json"
+  fi
   exit 0
 fi
 

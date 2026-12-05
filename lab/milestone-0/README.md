@@ -202,6 +202,38 @@ outside this check. Likewise the process count covers the lab's `cat` rule.
 Kubernetes audit remains the source of API permission-use counts.
 [Falco supported fields](https://falco.org/docs/rules/supported-fields/)
 
+## Inspect a replay report in Runtime Baseline
+
+Generate a complete normalized report from the live demo. Keep the file in a
+private local directory. The default verifier output remains a short summary.
+
+```bash
+umask 077
+private_dir=$(mktemp -d)
+./lab.sh verify-falco-baseline --report > "$private_dir/baseline.json"
+```
+
+Start the FastAPI API and React frontend on loopback as described in the
+[application README](../../k8sguard_initial/README.md). Open **Runtime
+Baseline**, import the JSON report, and select the CronJob ending in
+`-active`. Compare the API permission-use count, the nominal slot and
+matching Job start, the process alert, and the echo endpoint in the TCP
+alert. The synthetic `k8sguard_initial/fixtures/runtime_baseline_synthetic.json`
+report includes an API request without Pod UID evidence and a Falco alert
+with insufficient identity metadata for the coverage section.
+
+The repeatable browser check uses Firefox and geckodriver. Run it against a
+fresh local API process so it can check the initial empty state.
+
+```bash
+geckodriver --host 127.0.0.1 --port 4445
+# From k8sguard_initial/ in another terminal, with the backend environment active
+python evaluation/verify_runtime_baseline_browser.py --live-report /private/baseline.json
+```
+
+With Snap Firefox, use a report path visible to the Snap. Keep imported
+reports, browser profiles, API logs and any raw evidence out of the checkout.
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.
