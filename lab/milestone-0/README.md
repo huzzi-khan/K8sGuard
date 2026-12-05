@@ -108,6 +108,54 @@ cluster capture completeness marked unknown. Live log following, durable
 checkpoints, coverage of other request classes, and workload ownership beyond
 the service-account identity require further work.
 
+## Add Job and CronJob context to audit replay
+
+Run the scheduling probe from `lab/milestone-0/` with Python 3.11 and the
+backend requirements installed. It waits for the next configured UTC minute.
+
+```bash
+./lab.sh verify-audit-schedule
+```
+
+The probe runs a scheduled Job and a manual Job under the same service account.
+A second CronJob is suspended and supplies a nominal time with no observed run.
+The script takes a read-only metadata snapshot, then deliberately omits the
+manual Job from a copy. The complete snapshot verifies both Pod-to-Job links.
+The partial snapshot retains both API requests and leaves the missing
+ownership link uncertain. The probe compares one input replay with duplicate
+input and cleans up all lab fixtures.
+
+For offline use, append `--workload-snapshot /private/workloads.json` to the
+existing replay command. The JSON object has a `source` matching `--source`,
+a UTC `captured_at` at or after the observation window, and an `items` array
+of v1 Pods and batch/v1 Jobs and CronJobs. Keep their metadata, including
+creation times, UIDs and controller references. Also keep Pod
+`spec.serviceAccountName`, Job `status.startTime` and the scheduled timestamp
+annotation, and CronJob `spec.schedule`, `spec.timeZone` and `spec.suspend`.
+Credentials, container specs and unrelated audit metadata are unnecessary.
+
+`schedule_context` separates three observations:
+
+- **Scheduled opportunities** are nominal times calculated from the captured
+  CronJob specification, at or after creation. Suspension at capture is
+  recorded separately. Evaluation requires an explicit IANA time zone, a
+  supported five-field cron expression or common calendar alias, and a window
+  of up to seven days without a time-zone offset transition.
+- **Observed runs** are retained Jobs with a start time inside the replay
+  window. An opportunity is matched to a run using the controller's scheduled
+  timestamp annotation and verified CronJob ownership. A Job start records
+  controller processing. A retained snapshot can miss deleted Jobs and
+  cannot establish when historical schedule settings changed.
+- **Observed API use** retains the original audit report and counts. The
+  optional attribution joins the audit authentication Pod UID to the snapshot
+  Pod and verifies both controller references by namespace, kind, name and
+  UID. Shared identities without a Pod UID and missing owners remain
+  uncertain. Each verified attribution records whether the event counted as
+  permission use.
+
+See [Kubernetes CronJob behavior](https://v1-34.docs.kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/)
+and [service-account credential metadata](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/).
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.

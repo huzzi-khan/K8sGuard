@@ -96,11 +96,23 @@ def normalize(event: dict) -> dict:
     }
 
 
-def replay(lines: Iterable[str], *, source: str, start: datetime, end: datetime) -> dict:
+def counts_as_permission_use(row: dict) -> bool:
+    return (
+        row['outcome'] == 'allowed'
+        and row['attribution'] in {'service_account', 'authenticated_identity'}
+        and row['api_group'] is not None and bool(row['resource']) and bool(row['verb'])
+    )
+
+
+def replay(
+    lines: Iterable[str], *, source: str, start: datetime, end: datetime,
+    workload_snapshot: dict | None = None,
+) -> dict:
     if not source.strip() or start.tzinfo is None or end.tzinfo is None or start >= end:
         raise ValueError('Provide a source and an ordered, timezone-aware observation window')
     records: dict[tuple[str, str], dict] = {}
     conflicts: set[tuple[str, str]] = set()
+    pod_hints: dict[tuple[str, str], set[str | None]] = {}
     rejected = 0
     for line in lines:
         if not line.strip():
@@ -119,17 +131,20 @@ def replay(lines: Iterable[str], *, source: str, start: datetime, end: datetime)
         if key in records and records[key] != row:
             conflicts.add(key)
         records.setdefault(key, row)
+        if workload_snapshot is not None:
+            extra = object_field(object_field(event, 'user'), 'extra')
+            uids = extra.get('authentication.kubernetes.io/pod-uid')
+            uid = uids[0] if isinstance(uids, list) and len(uids) == 1 else None
+            pod_hints.setdefault(key, set()).add(uid if isinstance(uid, str) and uid else None)
 
     events = [row for key, row in records.items() if key not in conflicts]
     events.sort(key=lambda row: (row['timestamp'], row['audit_id'], row['stage']))
     usage = Counter(
         tuple(row[field] for field in PERMISSION_FIELDS)
         for row in events
-        if row['outcome'] == 'allowed'
-        and row['attribution'] in {'service_account', 'authenticated_identity'}
-        and row['api_group'] is not None and row['resource'] and row['verb']
+        if counts_as_permission_use(row)
     )
-    return {
+    report = {
         'source': source,
         'observation_window': {
             'start_inclusive': start.astimezone(timezone.utc).isoformat(),
@@ -155,6 +170,11 @@ def replay(lines: Iterable[str], *, source: str, start: datetime, end: datetime)
         ],
     }
 
+    if workload_snapshot is not None:
+        from .audit_schedule import enrich_schedule
+        report['schedule_context'] = enrich_schedule(report, workload_snapshot, pod_hints, start, end)
+    return report
+
 
 def read_lines(paths: Iterable[Path]) -> Iterable[str]:
     for path in paths:
@@ -168,9 +188,14 @@ def main() -> None:
     parser.add_argument('--start', required=True, type=timestamp, help='Inclusive stage timestamp')
     parser.add_argument('--end', required=True, type=timestamp, help='Exclusive stage timestamp')
     parser.add_argument('files', nargs='+', type=Path, help='Metadata audit JSONL collected from the same source')
+    parser.add_argument('--workload-snapshot', type=Path, help='Read-only Pod, Job and CronJob metadata JSON')
     args = parser.parse_args()
     try:
-        report = replay(read_lines(args.files), source=args.source, start=args.start, end=args.end)
+        snapshot = json.loads(args.workload_snapshot.read_text(encoding='utf-8')) if args.workload_snapshot else None
+        if args.workload_snapshot and not isinstance(snapshot, dict):
+            raise ValueError('Workload snapshot must be a JSON object')
+        report = replay(read_lines(args.files), source=args.source, start=args.start, end=args.end,
+                        workload_snapshot=snapshot)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(report, indent=2))

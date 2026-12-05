@@ -299,6 +299,7 @@ case "${1:-}" in
   verify) verify_cluster "${2:-}" ;;
   falco) require kind kubectl; install_falco ;;
   verify-runtime) require kind kubectl jq; local_cluster; verify_runtime ;;
+  verify-audit-schedule) require docker kind kubectl jq; local_cluster; ./verify-audit-schedule.sh "$context" "$namespace" ;;
   verify-audit-replay) require docker kind kubectl jq; local_cluster; ./verify-audit-replay.sh "$context" "$namespace" ;;
   verify-app) require kind kubectl jq; local_cluster; ./verify-app.sh "$context" "$namespace" ;;
   down)
@@ -308,5 +309,5 @@ case "${1:-}" in
     rm -f -- "$config"
     rmdir -- "$state"
     ;;
-  *) fail "Usage: $0 {install-tools|preflight|up|verify|falco|verify-runtime|verify-audit-replay|verify-app|down}" ;;
+  *) fail "Usage: $0 {install-tools|preflight|up|verify|falco|verify-runtime|verify-audit-replay|verify-audit-schedule|verify-app|down}" ;;
 esac
