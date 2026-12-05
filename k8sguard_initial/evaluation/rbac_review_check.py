@@ -1,4 +1,5 @@
 """Run the controlled RBAC review and compare it with its frozen expected decisions."""
+import argparse
 import json
 from pathlib import Path
 
@@ -13,7 +14,7 @@ SOURCE = 'synthetic/rbac-review'
 NAMESPACE = 'review-lab'
 
 
-def synthetic_baseline(docs, subject, name, hour, minute):
+def synthetic_replay(docs, subject, name, hour, minute, namespace=NAMESPACE):
     scheduled = f'2026-12-05T{hour:02}:{minute:02}:00Z'
     capture = f'2026-12-05T{hour:02}:{minute + 1:02}:00Z'
     cronjobs = []
@@ -25,7 +26,7 @@ def synthetic_baseline(docs, subject, name, hour, minute):
             }})
     job = {
         'kind': 'Job', 'apiVersion': 'batch/v1',
-        'metadata': {'name': subject + '-job', 'uid': subject + '-job', 'namespace': NAMESPACE,
+        'metadata': {'name': subject + '-job', 'uid': subject + '-job', 'namespace': namespace,
                      'creationTimestamp': scheduled,
                      'annotations': {'batch.kubernetes.io/cronjob-scheduled-timestamp': scheduled},
                      'ownerReferences': [{'kind': 'CronJob', 'apiVersion': 'batch/v1', 'name': subject,
@@ -35,7 +36,7 @@ def synthetic_baseline(docs, subject, name, hour, minute):
     pod_uid = subject + '-pod'
     pod = {
         'kind': 'Pod', 'apiVersion': 'v1',
-        'metadata': {'name': pod_uid, 'uid': pod_uid, 'namespace': NAMESPACE, 'creationTimestamp': scheduled,
+        'metadata': {'name': pod_uid, 'uid': pod_uid, 'namespace': namespace, 'creationTimestamp': scheduled,
                      'ownerReferences': [{'kind': 'Job', 'apiVersion': 'batch/v1', 'name': subject + '-job',
                                           'uid': subject + '-job', 'controller': True}]},
         'spec': {'serviceAccountName': subject},
@@ -44,27 +45,32 @@ def synthetic_baseline(docs, subject, name, hour, minute):
         'kind': 'Event', 'apiVersion': 'audit.k8s.io/v1', 'level': 'Metadata',
         'auditID': subject + '-get', 'stage': 'ResponseComplete',
         'stageTimestamp': f'2026-12-05T{hour:02}:{minute:02}:15Z',
-        'user': {'username': f'system:serviceaccount:{NAMESPACE}:{subject}',
+        'user': {'username': f'system:serviceaccount:{namespace}:{subject}',
                  'extra': {'authentication.kubernetes.io/pod-uid': [pod_uid]}},
-        'verb': 'get', 'objectRef': {'apiGroup': '', 'resource': 'configmaps', 'namespace': NAMESPACE, 'name': name},
+        'verb': 'get', 'objectRef': {'apiGroup': '', 'resource': 'configmaps', 'namespace': namespace, 'name': name},
         'responseStatus': {'code': 200},
     })
-    report = build_baseline([event], [], {'source': SOURCE, 'captured_at': capture, 'items': [*cronjobs, job, pod]},
+    return build_baseline([event], [], {'source': SOURCE, 'captured_at': capture, 'items': [*cronjobs, job, pod]},
                             source=SOURCE, falco_source='synthetic/no-falco',
                             start=timestamp(scheduled), end=timestamp(capture))
-    return inspect_replay(ReplayReport.model_validate(report))
 
 
-def scenario():
-    docs = parse_manifests((FIXTURES / 'manifests.yaml').read_bytes())
-    baseline = synthetic_baseline(docs, 'routine', 'routine-settings', 12, 1)
+
+def synthetic_baseline(docs, subject, name, hour, minute, namespace=NAMESPACE):
+    return inspect_replay(ReplayReport.model_validate(synthetic_replay(docs, subject, name, hour, minute, namespace)))
+
+
+def scenario(namespace=NAMESPACE):
+    manifests = (FIXTURES / 'manifests.yaml').read_text().replace('namespace: review-lab', f'namespace: {namespace}')
+    docs = parse_manifests(manifests.encode())
+    baseline = synthetic_baseline(docs, 'routine', 'routine-settings', 12, 1, namespace)
     # These are controlled input scopes fixed by the fixture design. The replay
     # itself has no claim about whether a live collector captured all requests.
     coverage = AuditCoverage.model_validate({
         'source': SOURCE, 'observation_window': baseline.observation_window,
         'basis': 'Synthetic fixture supplies the complete read stream for the three declared names in this window.',
         'complete_named_reads': [
-            dict(service_account=f'system:serviceaccount:{NAMESPACE}:{account}', namespace=NAMESPACE,
+            dict(service_account=f'system:serviceaccount:{namespace}:{account}', namespace=namespace,
                  api_group='', resource='configmaps', verb='get', name=name)
             for account, name in [('routine', 'routine-settings'), ('routine', 'legacy-settings'),
                                   ('maintenance', 'maintenance-settings')]
@@ -103,5 +109,22 @@ def evaluate():
     return result
 
 
+def export_lab_inputs(directory):
+    namespace = 'k8sguard-m0'
+    docs, _, coverage = scenario(namespace)
+    raw = synthetic_replay(docs, 'routine', 'routine-settings', 12, 1, namespace)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    manifests = (FIXTURES / 'manifests.yaml').read_text().replace('namespace: review-lab', f'namespace: {namespace}')
+    (directory / 'manifests.yaml').write_text(manifests)
+    (directory / 'baseline.json').write_text(json.dumps(raw, indent=2))
+    (directory / 'coverage.json').write_text(coverage.model_dump_json(indent=2))
+
+
 if __name__ == '__main__':
-    print(json.dumps(evaluate(), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--lab-inputs', type=Path, help='Export the synthetic UI inputs scoped to the kind lab namespace')
+    args = parser.parse_args()
+    if args.lab_inputs:
+        export_lab_inputs(args.lab_inputs)
+    else:
+        print(json.dumps(evaluate(), indent=2))

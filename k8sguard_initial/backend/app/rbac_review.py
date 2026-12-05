@@ -86,6 +86,8 @@ def proposed_diff(docs, grant, static):
     after_yaml = yaml.safe_dump(changed, sort_keys=False).splitlines(keepends=True)
     return {
         'role': grant['role'],
+        'before_rules': role['rules'],
+        'proposed_role': changed,
         'unified_diff': ''.join(unified_diff(before_yaml, after_yaml, 'role.before.yaml', 'role.proposed.yaml')),
         'validation': {'method': 'module_a_offline_reanalysis', 'removed_grant_id': grant['grant_id'],
                        'other_modeled_grants_preserved': len(after_ids)},
