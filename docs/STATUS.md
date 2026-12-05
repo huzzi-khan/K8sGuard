@@ -1,19 +1,35 @@
 # K8sGuard status
 
-**Checkpoint · 2026-12-05 · `milestone-3-audit-replay`**
+**Checkpoint · 2026-12-06 · `milestone-4-rbac-review`**
 
-**Module A.** The documented scope passed at `356797e`. PR #1 remains open for review with all three hosted checks passed. The live Operator check covered list-only collection and reference resolution with synthetic objects. Controller behavior and supervisor approval of the FastAPI/React architecture remain unverified. [Module A PR](https://github.com/huzzi-khan/K8sGuard/pull/1)
+Module A passed its documented scope and remains under review in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). This branch is stacked on the verified Module B Runtime Baseline checkpoint `44cb2b8`. Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
 
-**Module B.** The Runtime Baseline dashboard extends the verified Falco checkpoint `42e8b31`. Tested implementation revision `9789dbf` imports the normalized replay report through FastAPI and exposes schema version 1 at `GET /api/baselines/current`. The JSON links audit evidence and its permission-use flag to workload UIDs and keeps schedules, process events and TCP events distinct. It also exposes unresolved evidence and coverage for consumers that do not use the dashboard.
+## First Module C RBAC review
 
-| Command | Result |
-| --- | --- |
-| `lab/milestone-0/lab.sh verify-falco-baseline --report` | The existing kind lab captured an HTTP 200 ConfigMap GET, a matching Job run, a `cat` execution and a successful outbound TCP connection for the active CronJob. Separate audit-only and duplicate-replay comparisons passed. |
-| `python k8sguard_initial/evaluation/verify_runtime_baseline_browser.py --live-report /private/baseline.json` | Firefox displayed the empty state, recovered after an invalid upload and showed unattributed API and Falco evidence from the synthetic report. The live workload displayed one API permission use, one scheduled opportunity, one observed Job run, one process observation and one TCP connect. The Job name and echo endpoint matched the replay. |
-| `lab/milestone-0/lab.sh verify-app` | 114 backend tests passed. API smoke, fixture evidence, locked frontend build and read-only live scan passed. |
+Tested engine and verification revision `cada7f4`. The review joins Module A permission records to the version 1 baseline using service account, namespace, API group, resource, verb and object name. It reports the exposure of retaining each grant separately from confidence in changing it. The proposal is a unified diff and an offline reanalysis result.
 
-The live replay window was 18:41:18.637350–18:42:06.024427 UTC on 2026-12-05. The selected CronJob was `audit-falco-1796496078-30429-active`. Its 18:42 UTC slot matched a Job start, and Falco recorded the connect to `10.244.233.138:8080` as `SUCCESS`.
+The synthetic scenario declares its expected outcomes before evaluation. The review window is 12:01–12:02 UTC. The separate 03:00 UTC maintenance run is held out of the review input and shows the rare read's legitimate use.
 
-**Remaining Module B work.** Add continuous ingestion, durable restart checkpoints and explicit log-rotation, delayed-event and retention handling. The current API keeps the latest successful import in memory and starts empty after a restart. Broader runtime baselines and deviation evaluation still need evidence. Verified TCP coverage remains one successful outbound IPv4 connect by BusyBox `wget` to another lab Pod on port 8080. Ingress, IPv6, UDP, failures, traffic volume and capture completeness remain unverified.
+| Grant | Expected and observed review decision | Simple audit-only decision |
+| --- | --- | --- |
+| `routine-settings` | Retain. The scheduled run read it in the observation window. | Retain |
+| `legacy-settings` | Propose removing its one rule from `routine-reader`. The run and the exact read scope were covered in this fixture, and there was no matching read. Offline reanalysis preserved both other modeled grants. | Propose removal |
+| `maintenance-settings` | Defer. The maintenance CronJob had no scheduled opportunity in the window. | Propose removal |
 
-See the [brief](K8sGuard-Agent-Brief.md), [Module A verification](../lab/verification.md), and [Runtime Baseline demo](../lab/milestone-0/README.md#inspect-a-replay-report-in-runtime-baseline).
+On these three fixture grants, the review proposed zero removals of required grants. Audit-only proposed one. This is a controlled case, with two required grants and one intentionally unnecessary grant.
+
+## Reproduce
+
+From `k8sguard_initial/` with the backend environment loaded:
+
+```bash
+PYTHONPATH=backend python evaluation/rbac_review_check.py
+(cd backend && python -m pytest tests -q)
+PYTHONPATH=backend python evaluation/ci_smoke.py
+```
+
+All 119 backend tests and API smoke checks passed locally. The evaluation command emits the decisions, evidence, window and diff as JSON. For an existing version 1 baseline, run `PYTHONPATH=backend python -m app.rbac_review --help` for the offline inputs.
+
+## Limits
+
+The diff gate covers one explicit named ConfigMap GET rule in a namespaced Role with a single ServiceAccount binding. A fixture or reviewer must declare coverage for the exact source, window and read scope. Replay coverage by itself leaves live capture completeness unknown. Shared or overlapping grants, ambiguous attribution, audit gaps and unresolved static references defer changes. The confidence labels are rules for review. Validation is offline over the supplied Module A snapshot. This checkpoint generates a review artifact and performs no cluster writes. NetworkPolicy recommendations, server-side checks, approval and policy application remain later work.
