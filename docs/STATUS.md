@@ -2,7 +2,7 @@
 
 **Checkpoint · 2026-12-05 · `milestone-3-audit-replay`**
 
-**Module A.** The documented scope passed at `356797e`. PR #1 remains open for review with all three hosted checks passed. The live Operator check covered list-only collection and reference resolution with synthetic objects. Controller behavior and supervisor approval of the FastAPI/React architecture remain unverified. [Module A PR](https://github.com/huzzi-khan/K8sGuard/pull/1)
+**Module A.** The documented scope passed at `356797e`. PR #1 merged into main after all three hosted checks passed. The live Operator check covered list-only collection and reference resolution with synthetic objects. Controller behavior and supervisor approval of the FastAPI/React architecture remain unverified. [Module A PR](https://github.com/huzzi-khan/K8sGuard/pull/1)
 
 **Module B.** The Runtime Baseline dashboard extends the verified Falco checkpoint `42e8b31`. Tested implementation revision `9789dbf` imports the normalized replay report through FastAPI and exposes schema version 1 at `GET /api/baselines/current`. The JSON links audit evidence and its permission-use flag to workload UIDs and keeps schedules, process events and TCP events distinct. It also exposes unresolved evidence and coverage for consumers that do not use the dashboard.
 
