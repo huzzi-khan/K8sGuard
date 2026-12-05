@@ -65,6 +65,49 @@ The command stops its app processes and removes the temporary kubeconfig on exit
 
 In a VM terminal with authenticated GitHub access, `gh run list --commit "$(git rev-parse HEAD)" --limit 5` lists visible workflow runs for the current commit. A source review or a local reproduction of job commands provides separate evidence.
 
+## Replay one workload's API audit evidence
+
+With the existing kind lab ready and Python 3.11 on PATH, run this from
+`lab/milestone-0/`.
+
+```bash
+./lab.sh verify-audit-replay
+```
+
+The probe creates a short-lived Pod with its own ServiceAccount and list of
+allowed object names in RBAC. It reads two harmless ConfigMaps over the
+Kubernetes API using the mounted service-account identity and cluster CA.
+The first GET returns 200 and the second returns 403. The script filters the
+private control-plane audit log to the probe's two completed requests, runs
+replay with that input once and twice, and requires byte-identical reports.
+It prints a short metadata report and cleans up the probe and temporary files.
+
+To replay the committed synthetic example offline, run from
+`k8sguard_initial/backend/`. Passing the same file again exercises deduplication.
+
+```bash
+python3.11 -m app.audit_replay --source synthetic-kind \
+  --start 2026-12-05T12:00:00Z --end 2026-12-05T12:01:00Z \
+  ../fixtures/audit_replay.jsonl ../fixtures/audit_replay.jsonl
+```
+
+Each run rebuilds a JSON report for one declared source and a half-open UTC
+window over audit stage timestamps. It keeps distinct stages and deduplicates
+by audit ID and stage within that source. Conflicting versions of the same
+event stage are flagged and excluded from counts. A completed request with an
+explicit authorization allow or successful HTTP status can count when the
+principal and resource permission can be identified. An explicit forbid or
+HTTP 401/403 is recorded as denied. The HTTP status stays separate from
+authorization evidence, so an explicit allow can accompany a resource lookup
+that returns 404. Impersonation, incomplete stages, and incomplete permission
+fields remain visible. The empty API group means Kubernetes core.
+
+The lab policy covers ConfigMap GETs in the fixture namespace. The verifier
+narrows its input to two requests. A replay reports the supplied input, with
+cluster capture completeness marked unknown. Live log following, durable
+checkpoints, coverage of other request classes, and workload ownership beyond
+the service-account identity require further work.
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.
