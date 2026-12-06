@@ -1,8 +1,33 @@
 # K8sGuard status
 
-**Checkpoint · 2026-12-06 · `milestone-4-rbac-review`**
+**Checkpoint · 2026-12-06 · `module-c-role-replace-checkpoint`**
 
-Module A passed its documented scope and was merged into main in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). This branch is stacked on the verified Module B Runtime Baseline checkpoint `44cb2b8`. Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
+Module A passed its documented scope and was merged into main in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). The Module B Runtime Baseline and first Module C review are also in main through [PR #2](https://github.com/huzzi-khan/K8sGuard/pull/2) and [PR #3](https://github.com/huzzi-khan/K8sGuard/pull/3). Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
+
+## Existing Role replacement and drift
+
+Firefox generated the existing `legacy-settings` removal proposal against
+the seeded `k8sguard-m0/routine-reader` Role. Policy Review reported
+**accepted · dry-run replace**. After the verifier removed the
+`routine-settings` rule from the fixture, the same review reported
+**unavailable · dry-run replace** with “The live Role rules differ from the
+reviewed input.”
+
+| Attempt | Live ConfigMap GET rule names before → after | Live resource version before → after |
+| --- | --- | --- |
+| Matching reviewed rules | `routine-settings`, `legacy-settings` → same | `20459` → `20459` |
+| Review stale after fixture edit | `legacy-settings` → same | `20461` → `20461` |
+
+The verifier compared the complete rules arrays immediately around each
+attempt. The fixture edit advanced the version between attempts. The
+fixture Role was absent after cleanup. Policy Review used the existing
+admission validator and did not apply the proposal.
+
+Kind node readiness, the controlled RBAC evaluation, all 123 backend tests,
+API smoke and the locked Node 22 frontend build passed locally. Firefox
+also passed the earlier dry-run create and HTTP 422 rejection checks. The
+[Firefox replacement check](../lab/milestone-0/README.md#check-replacement-and-stale-review-handling)
+reproduces both outcomes.
 
 ## Policy Review and lab admission
 
