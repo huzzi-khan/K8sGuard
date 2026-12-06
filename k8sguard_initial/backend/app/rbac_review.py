@@ -65,9 +65,14 @@ def check_single_rule(docs, grant, static):
                 and covers_verb(other['verb'], 'get')
                 and (not other['resource_names'] or set(grant['resource_names']).intersection(other['resource_names']))):
             return None
-    expected = {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['get'],
-                'resourceNames': grant['resource_names']}
-    indices = [i for i, rule in enumerate(role.get('rules', [])) if rule == expected]
+    expected = {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['get']}
+    indices = [
+        i for i, rule in enumerate(role.get('rules', []))
+        if isinstance(rule, dict) and {key: val for key, val in rule.items() if key != 'resourceNames'} == expected
+        and isinstance(rule.get('resourceNames'), list)
+        and all(isinstance(name, str) for name in rule['resourceNames'])
+        and sorted(rule['resourceNames']) == sorted(grant['resource_names'])
+    ]
     return (role, indices[0], matching[0]) if len(indices) == 1 else None
 
 
