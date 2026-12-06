@@ -260,8 +260,11 @@ python k8sguard_initial/evaluation/verify_policy_review_browser.py "$private_dir
 ```
 
 For Snap Firefox, use a private directory visible to the browser and driver.
-The verifier also imports a variant with an invalid label to exercise the
-rejected state.
+The verifier checks keyboard selection, tabs and decision filters through
+Firefox. It exercises the real API's missing-baseline, invalid-coverage and
+rejected-admission responses. Use `--frontend-url http://127.0.0.1:5174/` if
+the verification frontend is on the alternate port. Pass
+`--screenshots "$private_dir/screenshots"` to capture the test states.
 
 Review generation uses the current baseline. Configure `K8SGUARD_STATE_DB`
 for persistent reviews and historical IDs.
