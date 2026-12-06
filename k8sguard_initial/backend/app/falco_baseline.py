@@ -64,7 +64,7 @@ def normalize(event: dict, source: str) -> tuple[datetime, dict]:
         row.update(destination_ip=destination,
                    destination_port=port if type(port) is int and 1 <= port <= 65535 else None,
                    protocol=field(fields, 'fd.l4proto'), result=field(fields, 'evt.res'))
-        needed = ('destination_ip', 'destination_port', 'protocol', 'result')
+        needed = ('destination_ip', 'destination_port', 'result')
     row['missing_fields'] = [name for name in needed if row[name] is None]
     if not (row['pod_uid'] or row['container_id']):
         row['missing_fields'].append('pod_uid_or_container_id')

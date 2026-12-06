@@ -37,7 +37,8 @@ class AuditCoverage(BaseModel):
 def narrow(grant):
     return (grant['role'].startswith('Role/') and grant['binding'].startswith('RoleBinding/')
             and grant['scope'] != '*' and (grant['api_group'], grant['resource'], grant['verb']) == ('', 'configmaps', 'get')
-            and len(grant['resource_names']) == 1)
+            and bool(grant['resource_names'])
+            and all(name and name != '*' for name in grant['resource_names']))
 
 
 def check_single_rule(docs, grant, static):
@@ -62,19 +63,19 @@ def check_single_rule(docs, grant, static):
                 and other['scope'] in ('*', namespace)
                 and covers_group(other['api_group'], '') and covers_resource(other['resource'], 'configmaps')
                 and covers_verb(other['verb'], 'get')
-                and (not other['resource_names'] or grant['resource_names'][0] in other['resource_names'])):
+                and (not other['resource_names'] or set(grant['resource_names']).intersection(other['resource_names']))):
             return None
     expected = {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['get'],
                 'resourceNames': grant['resource_names']}
     indices = [i for i, rule in enumerate(role.get('rules', [])) if rule == expected]
-    return (role, indices[0]) if len(indices) == 1 else None
+    return (role, indices[0], matching[0]) if len(indices) == 1 else None
 
 
 def proposed_diff(docs, grant, static):
     replacement = check_single_rule(docs, grant, static)
     if replacement is None:
         return None
-    role, index = replacement
+    role, index, binding = replacement
     changed = deepcopy(role)
     del changed['rules'][index]
     after = analyze([changed if obj is role else obj for obj in docs])
@@ -87,6 +88,8 @@ def proposed_diff(docs, grant, static):
     return {
         'role': grant['role'],
         'before_rules': role['rules'],
+        'reviewed_binding': {'name': binding['metadata']['name'], 'role_ref': binding['roleRef'],
+                             'subjects': binding['subjects']},
         'proposed_role': changed,
         'unified_diff': ''.join(unified_diff(before_yaml, after_yaml, 'role.before.yaml', 'role.proposed.yaml')),
         'validation': {'method': 'module_a_offline_reanalysis', 'removed_grant_id': grant['grant_id'],
@@ -98,9 +101,10 @@ def evidence_for(baseline, grant, username, coverage, manifest_workloads):
     name = grant['resource_names'][0] if len(grant['resource_names']) == 1 else None
     scope = dict(service_account=username, namespace=grant['scope'], api_group=grant['api_group'],
                  resource=grant['resource'], verb=grant['verb'], name=name)
-    attested = (coverage is not None and coverage.source == baseline.audit_source
+    attested = (bool(grant['resource_names']) and coverage is not None and coverage.source == baseline.audit_source
                 and coverage.observation_window == baseline.observation_window
-                and any(row.model_dump() == scope for row in coverage.complete_named_reads))
+                and all(any(row.model_dump() == {**scope, 'name': name} for row in coverage.complete_named_reads)
+                        for name in grant['resource_names']))
     attributed = [row for workload in baseline.workloads for row in workload.audit]
     in_window = lambda row: (baseline.observation_window.start_inclusive <= timestamp(row.event.timestamp)
                               < baseline.observation_window.end_exclusive)
@@ -167,7 +171,7 @@ def review(docs: list[dict], baseline: Baseline, coverage: AuditCoverage | None 
         ]
         evidence, candidates = evidence_for(baseline, grant, username, coverage, manifest_workloads)
         if narrow(grant):
-            risk = {'level': 'limited', 'reason': 'Retaining this grant permits reading one named ConfigMap.'}
+            risk = {'level': 'limited', 'reason': 'Retaining this grant permits reading the listed ConfigMaps.'}
         else:
             risk = {'level': 'flagged' if grant['indicators'] else 'unassessed',
                     'reason': 'See the static permission indicators and granted scope.'}
