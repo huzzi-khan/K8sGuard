@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from copy import deepcopy
 from difflib import unified_diff
 import json
@@ -239,6 +240,19 @@ def review(docs: list[dict], baseline: Baseline, coverage: AuditCoverage | None 
             'evidence': evidence, 'proposal': proposal,
             'audit_only_decision': 'retain' if evidence['observed_use_ids'] else 'propose_removal',
         })
+    modeled = Counter(row['grant']['subject'] for row in recommendations)
+    exercised = Counter(row['grant']['subject'] for row in recommendations if row['evidence']['observed_use_ids'])
+    for row in recommendations:
+        subject = row['grant']['subject']
+        schedule = row['evidence']['schedule']
+        slots = schedule['scheduled_opportunities'] if schedule and schedule['opportunity_status'] == 'evaluated' else None
+        row['confidence_signals'] = {
+            'schedule_coverage': {'nominal_slots': len(slots),
+                                  'slots_with_retained_run': sum(slot['run_observed'] for slot in slots)}
+            if slots is not None else None,
+            'permission_coverage': {'modeled_grants': modeled[subject], 'exercised_grants': exercised[subject]},
+            'peer_corroboration': 'unavailable_for_supported_fixture',
+        }
     return {
         'schema_version': 1, 'method': 'named_configmap_read_review_v1',
         'audit_source': baseline.audit_source,

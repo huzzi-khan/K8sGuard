@@ -60,7 +60,13 @@ scanner() { kubectl --kubeconfig "$run/scanner.kubeconfig" --context "$context" 
 [[ $(scanner auth can-i get secrets -n "$namespace") == no ]]
 printf 'PASS Read-only identity can list pods; deployment creation and Secret reads denied.\n'
 
-for url in http://127.0.0.1:8000/health http://127.0.0.1:5173/; do
+frontend_port=${K8SGUARD_VERIFY_FRONTEND_PORT:-5173}
+[[ "$frontend_port" == 5173 || "$frontend_port" == 5174 ]] || {
+  printf 'Use 5173 or 5174 for K8SGUARD_VERIFY_FRONTEND_PORT.\n' >&2
+  exit 1
+}
+frontend_url="http://127.0.0.1:$frontend_port/"
+for url in http://127.0.0.1:8000/health "$frontend_url"; do
   if curl -s --max-time 2 -o /dev/null "$url"; then
     printf 'Stop the existing server listening at %s before running this check.\n' "$url" >&2
     exit 1
@@ -73,18 +79,18 @@ KUBECONFIG="$run/scanner.kubeconfig" K8SGUARD_CONTEXT="$context" \
 api_pid=$!
 (
   cd "$app/frontend"
-  exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort
+  exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$frontend_port" --strictPort
 ) > "$run/frontend.log" 2>&1 &
 frontend_pid=$!
 
 for ((attempt=0; attempt<25; attempt++)); do
   kill -0 "$api_pid" "$frontend_pid"
   if curl -fsS -o /dev/null http://127.0.0.1:8000/health &&
-     curl -fsS -o /dev/null http://127.0.0.1:5173/; then break; fi
+     curl -fsS -o /dev/null "$frontend_url"; then break; fi
   sleep 1
 done
 curl -fsS http://127.0.0.1:8000/health | jq -e '.status == "ok"' >/dev/null
-curl -fsS -o /dev/null http://127.0.0.1:5173/
+curl -fsS -o /dev/null "$frontend_url"
 printf 'PASS Local API and frontend respond on loopback.\n'
 
 api=http://127.0.0.1:8000/api/scans

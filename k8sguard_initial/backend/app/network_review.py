@@ -1,4 +1,5 @@
 """Review a closed, same-namespace Pod ingress inventory against verified Falco flows."""
+import os
 from ipaddress import IPv4Address
 from subprocess import SubprocessError
 from typing import Literal
@@ -11,7 +12,6 @@ from kubernetes import client
 from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, Field, ValidationError
 from urllib3.exceptions import HTTPError
-import os
 
 from .audit_replay import timestamp
 from .evidence_store import configured_path, get, put, transaction

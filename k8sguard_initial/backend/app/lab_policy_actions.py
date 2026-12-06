@@ -256,6 +256,8 @@ def transition(request, path, identifier, action):
                            {'recorded_at': now().isoformat(), 'resource_version': live['metadata']['resourceVersion'],
                             'admission': 'accepted', 'approval_id': identifier})
                 checked_binding(api, proposal['reviewed_binding'])
+                if action == 'apply':
+                    fresh(stored_review(request, approval['review_id']), current_baseline(request))
                 updated = replace(api, body, dry_run=False)
                 live = read_role(api)
                 if live['metadata']['resourceVersion'] != updated['metadata']['resourceVersion']:

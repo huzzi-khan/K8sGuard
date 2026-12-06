@@ -17,7 +17,7 @@ from app import lab_policy_actions as actions
 from app.audit_replay import timestamp
 from app.evidence_store import transaction
 from app.falco_baseline import normalize_line
-from app.live_ingest import poll
+from app.live_ingest import kind_poll, poll
 from app.main import app
 from app.rbac_admission import LAB_CONTEXT, LAB_NAMESPACE, lab_client
 from rbac_review_check import export_lab_inputs
@@ -121,6 +121,12 @@ def verify_rbac(api, directory):
             stack.callback(token_path.unlink)
             with os.fdopen(fd, 'w') as stream:
                 stream.write(k('create', 'token', name, '--duration=15m').stdout)
+        actor = f'system:serviceaccount:{LAB_NAMESPACE}:{actions.WRITER}'
+        for verb, resource, expected in [('update', f'role/{actions.ROLE}', 'yes'),
+                                         ('update', 'role/maintenance-reader', 'no'),
+                                         ('create', 'roles', 'no')]:
+            answer = k('auth', 'can-i', verb, resource, '--as', actor, check=False)
+            assert answer.stdout.strip() == expected, (verb, resource, answer.stdout)
 
         body = review(api, manifests, baseline, coverage)
         route = f"/api/policy-reviews/{body['review_id']}/grants/{body['grant_id']}/admission"
@@ -273,9 +279,30 @@ def verify_network(api, directory):
         print('PASS generated ingress modeled allow/deny, admission accepted, live required HTTP and DNS preserved, other HTTP timed out')
 
 
+def verify_collectors(_api, directory):
+    database = directory / 'evidence.db'
+    sources = {'audit': 'kind-k8sguard-m0/configmap-get', 'falco': 'kind-k8sguard-m0/falco'}
+    cutoff = datetime.now(ZONE).isoformat(timespec='microseconds')
+
+    def collect():
+        for kind, source in sources.items():
+            health = kind_poll(database, kind, source, timedelta(days=7))
+            assert health['status'] == 'reading', health
+        with transaction(database) as db:
+            counts = dict(db.execute('SELECT kind, count(*) FROM events WHERE occurred < ? GROUP BY kind', (cutoff,)))
+        assert counts.keys() == sources.keys() and min(counts.values()) > 0
+        return counts
+
+    first = collect()
+    second = collect()
+    assert first == second, (first, second)
+    print(f"PASS direct node collection after restart retained {second['audit']} audit and {second['falco']} Falco events")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('check', choices=['rbac', 'network'])
+    checks = {'rbac': verify_rbac, 'network': verify_network, 'collectors': verify_collectors}
+    parser.add_argument('check', choices=checks)
     args = parser.parse_args()
     with lab_client():
         pass
@@ -284,7 +311,7 @@ def main():
                           K8SGUARD_ENABLE_LAB_DRY_RUN='1', K8SGUARD_LAB_REVIEWER='lab-verifier',
                           K8SGUARD_LAB_CONTROL_TOKEN=secrets.token_urlsafe())
         with TestClient(app) as api:
-            (verify_rbac if args.check == 'rbac' else verify_network)(api, Path(path))
+            checks[args.check](api, Path(path))
 
 
 if __name__ == '__main__':
