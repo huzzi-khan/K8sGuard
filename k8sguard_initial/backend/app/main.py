@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .scanner import analyze, parse_manifests
 from .runtime_baseline import router as baseline_router
 from .policy_review import router as policy_review_router
+from .lab_policy_actions import router as lab_policy_actions_router
 from .cluster_collect import collection_limitations, collect_snapshot
 
 app = FastAPI(title="K8sGuard API", version="0.1.0")
@@ -12,6 +13,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
                    allow_methods=["GET", "POST"], allow_headers=["*"])
 app.include_router(baseline_router)
 app.include_router(policy_review_router)
+app.include_router(lab_policy_actions_router)
 scans: dict[str, dict] = {}
 
 @app.get("/health")
