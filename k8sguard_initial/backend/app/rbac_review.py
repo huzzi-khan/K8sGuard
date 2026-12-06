@@ -177,6 +177,11 @@ def review(docs: list[dict], baseline: Baseline, coverage: AuditCoverage | None 
         if (evidence['incomplete_audit_ids'] or baseline.audit_coverage.get('status') != 'input_only'
                 or any(baseline.audit_coverage.get(key) != 0 for key in gap_fields)):
             reasons.append('audit_coverage_gaps')
+        if ('ingestion_status' in baseline.audit_coverage
+                and (baseline.audit_coverage['ingestion_status'] != 'reading'
+                     or any(baseline.audit_coverage.get(key, 0) for key in
+                            ('capture_gaps', 'retention_gap', 'expired_on_arrival', 'poll_before_window_end')))):
+            reasons.append('live_audit_ingestion_incomplete')
         if (baseline.snapshot_coverage != 'snapshot_only'
                 or timestamp(baseline.snapshot_captured_at) < baseline.observation_window.end_exclusive):
             reasons.append('workload_snapshot_coverage_unconfirmed')

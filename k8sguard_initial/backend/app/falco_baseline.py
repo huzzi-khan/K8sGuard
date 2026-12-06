@@ -64,11 +64,20 @@ def normalize(event: dict, source: str) -> tuple[datetime, dict]:
         row.update(destination_ip=destination,
                    destination_port=port if type(port) is int and 1 <= port <= 65535 else None,
                    protocol=field(fields, 'fd.l4proto'), result=field(fields, 'evt.res'))
-        needed = ('destination_ip', 'destination_port', 'result')
+        needed = ('destination_ip', 'destination_port', 'protocol', 'result')
     row['missing_fields'] = [name for name in needed if row[name] is None]
     if not (row['pod_uid'] or row['container_id']):
         row['missing_fields'].append('pod_uid_or_container_id')
     return instant, row
+
+
+def normalize_line(line, source):
+    event = json.loads(line)
+    if not isinstance(event, dict) or not text_field(event, 'source') or not text_field(event, 'rule'):
+        raise ValueError('Expected a Falco alert')
+    if event['source'] != 'syscall' or event['rule'] not in RULES:
+        return None
+    return normalize(event, source)
 
 
 def falco_records(lines, source: str, start: datetime, end: datetime) -> tuple[list, dict]:
@@ -80,13 +89,11 @@ def falco_records(lines, source: str, start: datetime, end: datetime) -> tuple[l
             continue
         fingerprint = hashlib.sha256(line.strip().encode()).hexdigest()
         try:
-            event = json.loads(line)
-            if not isinstance(event, dict) or not text_field(event, 'source') or not text_field(event, 'rule'):
-                raise ValueError('Expected a Falco alert')
-            if event['source'] != 'syscall' or event['rule'] not in RULES:
+            normalized = normalize_line(line, source)
+            if normalized is None:
                 unsupported.add(fingerprint)
                 continue
-            instant, row = normalize(event, source)
+            instant, row = normalized
         except ValueError:
             malformed.add(fingerprint)
             continue
@@ -133,6 +140,10 @@ def build_baseline(audit_lines, runtime_lines, snapshot: dict, *, source: str, f
         raise ValueError('Provide a Falco source label')
     audit = replay(audit_lines, source=source, start=start, end=end, workload_snapshot=snapshot)
     records, coverage = falco_records(runtime_lines, falco_source, start, end)
+    return correlate(audit, records, coverage, snapshot, falco_source, end)
+
+
+def correlate(audit, records, coverage, snapshot, falco_source, end):
     context = audit['schedule_context']
     captured = timestamp(context['snapshot_captured_at'])
     objects = index_snapshot(snapshot)

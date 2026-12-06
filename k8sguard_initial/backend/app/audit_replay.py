@@ -104,6 +104,17 @@ def counts_as_permission_use(row: dict) -> bool:
     )
 
 
+def normalize_line(line):
+    event = json.loads(line)
+    if not isinstance(event, dict):
+        raise ValueError('Audit event must be an object')
+    row = normalize(event)
+    extra = object_field(object_field(event, 'user'), 'extra')
+    uids = extra.get('authentication.kubernetes.io/pod-uid')
+    uid = uids[0] if isinstance(uids, list) and len(uids) == 1 else None
+    return row, uid if isinstance(uid, str) and uid else None
+
+
 def replay(
     lines: Iterable[str], *, source: str, start: datetime, end: datetime,
     workload_snapshot: dict | None = None,
@@ -118,10 +129,7 @@ def replay(
         if not line.strip():
             continue
         try:
-            event = json.loads(line)
-            if not isinstance(event, dict):
-                raise ValueError('Audit event must be an object')
-            row = normalize(event)
+            row, uid = normalize_line(line)
         except ValueError:
             rejected += 1
             continue
@@ -132,11 +140,13 @@ def replay(
             conflicts.add(key)
         records.setdefault(key, row)
         if workload_snapshot is not None:
-            extra = object_field(object_field(event, 'user'), 'extra')
-            uids = extra.get('authentication.kubernetes.io/pod-uid')
-            uid = uids[0] if isinstance(uids, list) and len(uids) == 1 else None
-            pod_hints.setdefault(key, set()).add(uid if isinstance(uid, str) and uid else None)
+            pod_hints.setdefault(key, set()).add(uid)
 
+    return summarize(records, conflicts, pod_hints, rejected, source=source, start=start,
+                     end=end, workload_snapshot=workload_snapshot)
+
+
+def summarize(records, conflicts, pod_hints, rejected, *, source, start, end, workload_snapshot):
     events = [row for key, row in records.items() if key not in conflicts]
     events.sort(key=lambda row: (row['timestamp'], row['audit_id'], row['stage']))
     usage = Counter(

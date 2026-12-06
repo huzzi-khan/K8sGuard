@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from .rbac_admission import validate_lab_proposal
 from .rbac_review import AuditCoverage, review
+from .runtime_baseline import current_baseline
 from .scanner import MAX_BYTES, parse_manifests
 
 router = APIRouter(prefix='/api/policy-reviews', tags=['policy review'])
@@ -26,7 +27,7 @@ def current_review(request: Request):
 @router.post('')
 async def generate_review(request: Request, manifests: UploadFile = File(...),
                           coverage: UploadFile | None = File(None)):
-    baseline = getattr(request.app.state, 'runtime_baseline', None)
+    baseline = current_baseline(request)
     if baseline is None:
         raise HTTPException(status_code=409, detail='Import a report in Runtime Baseline before reviewing a policy.')
     raw_manifests = await read_upload(manifests)

@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, ValidationError, model_validator
 
 from .audit_replay import counts_as_permission_use, timestamp
+from .evidence_store import configured_path, get, put, transaction
 
 router = APIRouter(prefix='/api/baselines', tags=['runtime baseline'])
 MAX_REPORT_BYTES = 2 * 1024 * 1024
@@ -267,7 +268,58 @@ def inspect_replay(report: ReplayReport) -> Baseline:
 
 @router.get('/current', response_model=Baseline | None)
 def current_baseline(request: Request):
+    if path := configured_path():
+        with transaction(path) as db:
+            value = get(db, 'baseline', 'current')
+        return Baseline.model_validate(value) if value else None
     return getattr(request.app.state, 'runtime_baseline', None)
+
+
+def store_baseline(request, baseline, db=None):
+    if db is not None:
+        db.execute("DELETE FROM artifacts WHERE kind='baseline' AND id='current'")
+        put(db, 'baseline', 'current', baseline.model_dump(mode='json'))
+    elif path := configured_path():
+        with transaction(path) as connection:
+            store_baseline(request, baseline, connection)
+    else:
+        request.app.state.runtime_baseline = baseline
+
+
+@router.post('/materialize', response_model=Baseline)
+async def materialize_baseline(request: Request, snapshot: UploadFile = File(...)):
+    from fastapi.concurrency import run_in_threadpool
+
+    from .live_ingest import materialize
+
+    path = configured_path()
+    if not path:
+        raise HTTPException(status_code=503, detail='Persistent evidence storage is disabled.')
+    content = await snapshot.read(MAX_REPORT_BYTES + 1)
+    if len(content) > MAX_REPORT_BYTES:
+        raise HTTPException(status_code=413, detail='Workload snapshot exceeds the 2 MiB upload limit.')
+
+    def build():
+        envelope = Materialization.model_validate_json(content)
+        with transaction(path) as db:
+            report = materialize(db, envelope.audit_source, envelope.falco_source,
+                                 envelope.window.start_inclusive, envelope.window.end_exclusive,
+                                 envelope.snapshot)
+            baseline = inspect_replay(ReplayReport.model_validate(report))
+            store_baseline(request, baseline, db)
+            return baseline
+
+    try:
+        return await run_in_threadpool(build)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail='Invalid observation window or workload snapshot.') from exc
+
+
+class Materialization(BaseModel):
+    audit_source: Text
+    falco_source: Text
+    window: Window
+    snapshot: dict
 
 
 @router.post('', response_model=Baseline)
@@ -283,5 +335,5 @@ async def import_baseline(request: Request, file: UploadFile = File(...)):
         baseline = inspect_replay(report)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    request.app.state.runtime_baseline = baseline
+    store_baseline(request, baseline)
     return baseline
