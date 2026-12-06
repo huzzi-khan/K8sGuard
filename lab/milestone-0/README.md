@@ -60,6 +60,7 @@ The Calico check covers same-namespace IPv4 ingress for one TCP port. The Falco 
 ## Check the imported application
 
 After the six live checks pass, load Python 3.11 and Node 22 with npm in the VM terminal and run `./lab.sh verify-app` from this directory. It runs clean installations, the backend regression suite, the API smoke check, the evidence generator, and the production build against the current tracked application files in a private scratch copy. It then serves both apps on loopback, checks HTTP 200 → 422 → 200 for uploads, checks that the live API requires its local token, and scans the lab using a temporary service-account token with list-only RBAC. Ports 8000 and 5173 need to be available.
+Use `K8SGUARD_VERIFY_FRONTEND_PORT=5174 ./lab.sh verify-app` if an existing app is using port 5173.
 
 The command stops its app processes and removes the temporary kubeconfig on exit. The cluster stays up for further checks. The command prints fixture counts and pass lines. Share those lines, the first error if a step fails, and the test and build summaries. Keep the evidence directory and its contents private. To check browser interaction separately, start the frontend and backend as described in the [application README](../../k8sguard_initial/README.md), upload the synthetic manifest, and select a node in the graph to open its evidence inspector.
 
@@ -104,9 +105,8 @@ fields remain visible. The empty API group means Kubernetes core.
 
 The lab policy covers ConfigMap GETs in the fixture namespace. The verifier
 narrows its input to two requests. A replay reports the supplied input, with
-cluster capture completeness marked unknown. Live log following, durable
-checkpoints, coverage of other request classes, and workload ownership beyond
-the service-account identity require further work.
+cluster capture completeness marked unknown. The collector follows the same
+limited audit source. See [continuous collection](#collect-runtime-evidence-continuously).
 
 ## Add Job and CronJob context to audit replay
 
@@ -263,7 +263,8 @@ For Snap Firefox, use a private directory visible to the browser and driver.
 The verifier also imports a variant with an invalid label to exercise the
 rejected state.
 
-Review generation uses the current baseline and stores the result in memory.
+Review generation uses the current baseline. Configure `K8SGUARD_STATE_DB`
+for persistent reviews and historical IDs.
 Only server-generated proposals for the `k8sguard-m0` namespace are sent to
 the verified `kind-k8sguard-m0` API. The optional check uses
 `dryRun=All`. A missing Role is checked with dry-run create. For an existing
@@ -294,6 +295,114 @@ before and after each validation and asserts that both values match. The
 version must differ across the intentional fixture edit. Cleanup deletes
 the fixture using the UID and version returned by the last fixture edit.
 The review remains a dry run throughout.
+
+## Collect runtime evidence continuously
+
+From the repository root with the backend environment active, create a
+private state directory and use the same SQLite file for the collector and
+the API. Run the collector on the lab VM with access to the verified kind
+node and local Docker socket.
+
+```bash
+umask 077
+private_dir=$(mktemp -d)
+export K8SGUARD_STATE_DB="$private_dir/evidence.db"
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+python -m app.live_ingest --kind --db "$K8SGUARD_STATE_DB" \
+  --audit-source kind-k8sguard-m0/configmap-get --falco-source kind-k8sguard-m0/falco
+```
+
+The kind adapter polls the audit Metadata JSONL and the Falco container's
+CRI logs, including available rotated files. It records only normalized
+evidence. Use `--once` to make one pass, or supply `--audit` and `--falco`
+with local append-only JSONL paths instead of `--kind`. Local rotation
+patterns are supplied with `--audit-rotation` and `--falco-rotation`.
+Use one collector per configured source. After an interruption, rerun the
+same command with the same DB and source labels. The file offset and
+normalized records commit together.
+
+Run FastAPI in a second terminal with the same DB environment. Send the
+window and a metadata snapshot captured at or after its end to
+`POST /api/baselines/materialize`. The
+[API handoff](../../docs/BACKEND-API.md#runtime-window-and-source-health)
+shows the multipart JSON envelope. Check the current baseline, retention
+indicators, and historical comparison endpoints for that window.
+
+The collector retains seven days of normalized events by default. Use
+`--retention-hours` to change it. The DB also retains the most recent 32
+baseline snapshots and keeps review and action records for the lab session.
+Re-materialize after delayed events arrive. A missing generation,
+truncation, an incomplete CRI record, or a recognized sensor-drop report
+can mark a capture gap. Rejected and unsupported inputs are counted.
+Collector health cannot prove sensor completeness. Logs rotated away
+before collection, deleted Kubernetes workload metadata, and request or
+traffic classes outside the configured sensor rules remain coverage limits.
+
+## Verify backend acceptance in kind
+
+Run these commands from the repository root with the backend environment
+active. They expect the named disposable cluster, its private kubeconfig,
+the Falco lab rules, and the three network Pods from `verify calico`.
+
+```bash
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+(cd k8sguard_initial/backend && PYTHONPATH=. python -m pytest tests -q)
+python k8sguard_initial/evaluation/ci_smoke.py
+python k8sguard_initial/evaluation/rbac_review_check.py --compare-windows
+lab/milestone-0/lab.sh verify
+lab/milestone-0/lab.sh verify-audit-replay
+lab/milestone-0/lab.sh verify-falco-baseline
+python k8sguard_initial/evaluation/verify_backend_lab.py rbac
+python k8sguard_initial/evaluation/verify_backend_lab.py network
+python k8sguard_initial/evaluation/verify_backend_lab.py collectors
+```
+
+The RBAC check provisions a fresh disposable Role and two harmless
+ConfigMaps, a scoped writer and the fixture workload identity. It runs the
+current dry-run replacement and drift checks, records approval of an
+existing synthetic review, and exercises stale resource versions, apply,
+retry and rollback. The reviewed sample's timestamps are rebased to a
+recent synthetic window. The authorization checks perform real ConfigMap
+GETs as the named workload identity. The writer can update only the
+fixture Role, list namespace RoleBindings and read the two fixture
+ConfigMaps to satisfy Kubernetes' role escalation guard. The local API
+uses separate token files in the private lab directory, checks the
+identities and leaves no credential files after the verifier exits.
+
+For a dedicated local API session, enable writes only with
+`K8SGUARD_ENABLE_LAB_WRITES=1`, a private `K8SGUARD_STATE_DB`, a trusted
+`K8SGUARD_LAB_CONTROL_TOKEN` and an explicit `K8SGUARD_LAB_REVIEWER`.
+The writer and workload token files are named
+`k8sguard-policy-writer.token` and `routine.token` under
+`/tmp/k8sguard-m0-$UID`. Use the verifier to create and test these
+short-lived fixtures. The route checks the reviewed binding and live Role
+UID, rules and resource version, and performs admission before write.
+Kubernetes checks the version at replacement. The backend rechecks the
+binding around the write and verifies both reads afterwards. Role and
+RoleBinding guards are separate Kubernetes operations, so keep the fixture
+namespace single-operator throughout the check. The approval age and
+evidence window are bounded to one hour for apply. Rollback can recover
+an applied write after that interval if the live state still matches.
+
+The network check temporarily removes the known echo ingress fixture,
+captures real Falco alerts and generates the policy from the declared
+closed peer inventory. It reports the model, server-side dry-run and CNI
+outcomes separately. Before the generated policy both clients reach echo.
+Afterwards the required client reaches echo and resolves cluster DNS,
+while the unnecessary client's HTTP attempt times out. The verifier
+removes its generated policy and restores the original fixture. This
+covers same-namespace IPv4 TCP 8080 ingress. Egress proposals, UDP,
+IPv6, Services, cross-namespace coverage and production application
+remain outside this fixture.
+
+The collector check follows the live node logs twice with the same DB and
+compares counts inside a fixed observation window. The network verifier
+also replays captured Falco alerts across a local rotation with duplicate
+delivery. The offline tests inject interruption during data persistence,
+test delayed records and retention, and confirm that known missing data
+blocks recommendations.
 
 ## Boundaries, recovery and cleanup
 

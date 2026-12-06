@@ -1,8 +1,46 @@
 # K8sGuard status
 
-**Checkpoint · 2026-12-06 · `module-c-role-replace-checkpoint`**
+**Backend checkpoint · 2026-12-06 · `backend-runtime-and-policy`**
 
-Module A passed its documented scope and was merged into main in [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1). The Module B Runtime Baseline and first Module C review are also in main through [PR #2](https://github.com/huzzi-khan/K8sGuard/pull/2) and [PR #3](https://github.com/huzzi-khan/K8sGuard/pull/3). Continuous ingestion, durable restart checkpoints and broader TCP coverage remain open.
+The backend branch starts at the verified existing-Role checkpoint
+`fbe89addf4d91e4625394a90afaaf8caddfdede3` from [PR #4](https://github.com/huzzi-khan/K8sGuard/pull/4).
+Implementation `76c0d3c92a370c32663f0ebbd3efd4044ddd9a94` passed 134
+backend tests, API smoke, and the backend kind checks below. See the
+[branch CI runs](https://github.com/huzzi-khan/K8sGuard/actions/workflows/ci.yml?query=branch%3Abackend-runtime-and-policy),
+[lab commands](../lab/milestone-0/README.md#verify-backend-acceptance-in-kind)
+and [frontend API handoff](BACKEND-API.md).
+
+| Area | Result | Evidence from the disposable lab and backend suite |
+| --- | --- | --- |
+| Module A contracts | Pass | Clean install, fixture smoke, upload HTTP 200 → 422 → 200 and unauthenticated live scan HTTP 403. The scoped scanner found echo with zero collection errors. It could list Pods and could neither create Deployments nor read Secrets. |
+| Module B collection and restart | Pass | The direct kind collector found 98 audit and 34 Falco normalized records in one fixed window and preserved those counts on restart. The scoped live Falco rotation replay also preserved process and TCP counts. Tests covered interrupted transactions, delayed and duplicate delivery, retention, lost input and database schema checks. |
+| Module B evidence limits | Pass within configured sources | Live audit equivalent replay had one allowed and one denied named ConfigMap GET. The live CronJob probe attributed one scheduled run, one API use, one process alert and one TCP connection. Audit, Falco and schedule completeness remain unknown outside their inputs. |
+| Module C RBAC dry run | Pass | The matching replace left the full rules and resource version `47803` unchanged. The stale attempt gave the live-rules drift reason and left the drifted rules and version `47812` unchanged. |
+| Module C approval and rollback | Pass in kind | The scoped writer applied after recorded approval. The required GET remained 200 and the removed GET returned 403. The retry returned the same record. Rollback restored the original rules and both reads returned 200. Changed resource version was blocked live. Admission rejection, concurrent updates and lost-response reconciliation passed targeted regressions. |
+| Module C NetworkPolicy | Pass for scoped ingress | The model allowed the required peer and denied the unnecessary peer. Server-side admission accepted the generated policy. After installation, required TCP 8080 succeeded, cluster DNS resolved, and the unnecessary TCP 8080 attempt timed out. The pre-policy fixture let both clients reach echo. |
+
+The RBAC comparison fixes two required grants and one unnecessary grant
+before evaluation. Each table entry reports **required wrongly proposed,
+unnecessary identified, unnecessary missed, deferred** across the three
+grants for that case.
+
+| Case | Evidence-aware review | Audit-only subtraction |
+| --- | --- | --- |
+| Routine 12:01–12:02 UTC | 0, 1, 0, 1 | 1, 1, 0, 0 |
+| Maintenance 03:00–03:01 UTC | 0, 0, 1, 2 | 1, 1, 0, 0 |
+| Routine window with an injected ingestion gap | 0, 0, 1, 2 | 1, 1, 0, 0 |
+
+RBAC uses exact named ConfigMap GET scopes. Multiple names in one rule
+require complete declared evidence for every name and are reviewed as
+one removal. Ambiguous workloads, shared or overlapping grants and broad
+rules defer when absence is the only evidence. Schedule and permission
+coverage are exposed. This fixture has insufficient peer data for
+corroboration or a calibrated confidence score. The write path supports
+only the single disposable Role fixture. NetworkPolicy coverage is
+same-namespace IPv4 TCP 8080 ingress with an explicit peer inventory.
+Falco connect alerts lack a complete traffic inventory, and the lab
+checks DNS preservation separately. Production application, broader
+sensor/policy support and frontend integration remain outside this pass.
 
 ## Existing Role replacement and drift
 
@@ -83,6 +121,6 @@ PYTHONPATH=backend python evaluation/ci_smoke.py
 
 All 119 backend tests and API smoke checks passed locally. The evaluation command emits the decisions, evidence, window and diff as JSON. For an existing version 1 baseline, run `PYTHONPATH=backend python -m app.rbac_review --help` for the offline inputs.
 
-## Limits
+## First-review limits
 
-The diff gate covers one explicit named ConfigMap GET rule in a namespaced Role with a single ServiceAccount binding. A fixture or reviewer must declare coverage for the exact source, window and read scope. Replay coverage by itself leaves live capture completeness unknown. Shared or overlapping grants, ambiguous attribution, audit gaps and unresolved static references defer changes. The confidence labels are rules for review. Validation is offline over the supplied Module A snapshot. This checkpoint generates a review artifact and performs no cluster writes. NetworkPolicy recommendations, approval and policy application remain later work.
+The first review checkpoint covered one explicit named ConfigMap GET rule in a namespaced Role with a single ServiceAccount binding. A fixture or reviewer declares coverage for the exact source, window and read scope. Replay coverage by itself leaves live capture completeness unknown. The backend checkpoint above records the additional supported cases and live validation.

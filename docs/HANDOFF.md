@@ -1,19 +1,38 @@
 # Resume K8sGuard
 
-This is the session handoff. Read [the product brief](K8sGuard-Agent-Brief.md) for approved scope, [STATUS.md](STATUS.md) for current evidence, and [the lab runbook](../lab/milestone-0/README.md) for exact commands. Check GitHub before starting because newer commits may supersede this checkpoint. Use the same repository in both sessions. The planning chat explains and reviews the next milestone. Ubuntu Codex implements and verifies it.
+Read the [product brief](K8sGuard-Agent-Brief.md), [tested status](STATUS.md),
+[backend API handoff](BACKEND-API.md) and [lab runbook](../lab/milestone-0/README.md).
+Fetch GitHub first and inspect the PR states before creating a new branch.
 
-## Last verified checkpoint
+## Verified backend checkpoint
 
-- Module A passed its documented checks and [PR #1](https://github.com/huzzi-khan/K8sGuard/pull/1) was merged into main.
-- Module B is in [draft PR #2](https://github.com/huzzi-khan/K8sGuard/pull/2) against main. The app displays audit, scheduling, process, and TCP evidence imported from a replay report. Continuous ingestion, durable checkpoints, and broader network coverage remain open.
-- Module C is in [draft PR #3](https://github.com/huzzi-khan/K8sGuard/pull/3), stacked on Module B. Published checkpoint d8800524 contains implementation 9531e6b. The review UI showed retain, propose, and defer with separate risk and confidence. Offline reanalysis preserved two modeled grants and removed one. The lab API accepted a dry-run Role creation because the fixture Role was absent, rejected a deliberately invalid variant with 422, and left the Role inventory unchanged. See the [passing CI run](https://github.com/huzzi-khan/K8sGuard/actions/runs/47559139995). The Ubuntu run reported 123 passing backend tests, a clean build, and a passing Firefox demo.
+Module A and the first Module B and C reviews landed through PRs #1–#3.
+The verified existing-Role checkpoint is
+`fbe89addf4d91e4625394a90afaaf8caddfdede3` in [PR #4](https://github.com/huzzi-khan/K8sGuard/pull/4).
+The backend implementation continues from that checkpoint on
+`backend-runtime-and-policy`. Use [the branch CI runs](https://github.com/huzzi-khan/K8sGuard/actions/workflows/ci.yml?query=branch%3Abackend-runtime-and-policy)
+and the backend PR to identify the exact handoff revision.
 
-## Next implementation checkpoint
+The backend follows both supported kind sources, stores normalized evidence
+and checkpoints, exposes baseline history and observed deviations, records
+immutable reviews, and supports the single approved Role fixture's apply and
+rollback. The scoped ingress recommendation has separate model, admission and
+live Calico evidence. The tested outcomes and the research comparison are
+recorded in [STATUS.md](STATUS.md).
 
-Start by verifying the current branch, worktree, PR state, and CI. For Module C, extend lab validation to a seeded, existing fixture Role so the demo exercises a dry-run replacement as well as creation. Check that live rules match the reviewed snapshot, demonstrate rejection of drift or stale evidence, and compare the fixture inventory before and after. Keep this checkpoint review-only. Keep the supported grant scope explicit. After review, plan controlled lab approval, application and rollback, wider RBAC coverage, and NetworkPolicy evaluation. Module B durability is an independent remaining deliverable.
+## Frontend pass
 
-Keep commits small and preserve the original history. Review B first, then retarget C to main after B merges. Record results in STATUS.md and link the exact revision, CI run, and demo commands from the PR. Keep raw logs, kubeconfigs, and credentials out of shared notes.
+Reuse the existing Runtime Baseline and Policy Review views. Wire the
+version 1 endpoints and show source health, unknown coverage, historic
+baselines and count deviations. Keep RBAC risk, confidence, review,
+admission, approval, apply and rollback visible as distinct states. Render
+NetworkPolicy modeled reachability and admission separately from the lab's
+connectivity evidence. Preserve the read-only default and keep the lab
+control token private. Frontend code and assets were left untouched in the
+backend pass.
 
-## Paste into a fresh session
-
-> Read docs/HANDOFF.md, docs/STATUS.md, and the relevant section of docs/K8sGuard-Agent-Brief.md from the latest milestone-4-rbac-review branch. Check GitHub and the local worktree for newer work. Briefly explain the next checkpoint and the evidence that will prove it. In the planning chat, review and provide the Ubuntu Codex prompt. In Ubuntu Codex, implement only that checkpoint, test it, update STATUS.md, and report the pushed commit and CI result.
+Retain the documented scope. The approval workflow is restricted to the
+named local kind fixture. Falco coverage is limited to the configured
+process and outbound IPv4 TCP rules. Capture completeness, wider network
+semantics and broader RBAC enforcement require additional evidence before
+expanding the supported surface.
