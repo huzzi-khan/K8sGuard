@@ -109,6 +109,42 @@ def evaluate():
     return result
 
 
+def compare_windows():
+    docs, ordinary, coverage = scenario()
+    expected = json.loads((FIXTURES / 'expected.json').read_text())
+    maintenance = synthetic_baseline(docs, 'maintenance', 'maintenance-settings', 3, 0)
+    gap = ordinary.model_copy(deep=True)
+    gap.audit_coverage.update(ingestion_status='reading', capture_gaps=1)
+    cases = [
+        ('routine_window', ordinary, {'routine-settings': 'retain', 'legacy-settings': 'propose_removal',
+                                     'maintenance-settings': 'defer'}),
+        ('maintenance_window', maintenance, {'routine-settings': 'defer', 'legacy-settings': 'defer',
+                                             'maintenance-settings': 'retain'}),
+        ('routine_window_with_ingestion_gap', gap, {'routine-settings': 'retain', 'legacy-settings': 'defer',
+                                                    'maintenance-settings': 'defer'}),
+    ]
+
+    def scores(rows, field):
+        return {
+            'required_wrongly_proposed': sum(meta['required'] and rows[name][field] == 'propose_removal'
+                                             for name, meta in expected.items()),
+            'unnecessary_identified': sum(not meta['required'] and rows[name][field] == 'propose_removal'
+                                          for name, meta in expected.items()),
+            'unnecessary_missed': sum(not meta['required'] and rows[name][field] != 'propose_removal'
+                                      for name, meta in expected.items()),
+            'deferred': sum(row[field] == 'defer' for row in rows.values()),
+        }
+
+    results = []
+    for name, baseline, decisions in cases:
+        declared = coverage.model_copy(update={'observation_window': baseline.observation_window})
+        rows = by_name(review(docs, baseline, declared))
+        assert {name: row['decision'] for name, row in rows.items()} == decisions
+        results.append({'case': name, 'window': baseline.observation_window.model_dump(mode='json'),
+                        'review': scores(rows, 'decision'), 'audit_only': scores(rows, 'audit_only_decision')})
+    return {'truth': {name: {'required': meta['required']} for name, meta in expected.items()}, 'cases': results}
+
+
 def export_lab_inputs(directory):
     namespace = 'k8sguard-m0'
     docs, _, coverage = scenario(namespace)
@@ -123,8 +159,11 @@ def export_lab_inputs(directory):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--lab-inputs', type=Path, help='Export the synthetic UI inputs scoped to the kind lab namespace')
+    parser.add_argument('--compare-windows', action='store_true', help='Score predefined fixture cases against audit-only')
     args = parser.parse_args()
     if args.lab_inputs:
         export_lab_inputs(args.lab_inputs)
+    elif args.compare_windows:
+        print(json.dumps(compare_windows(), indent=2))
     else:
         print(json.dumps(evaluate(), indent=2))

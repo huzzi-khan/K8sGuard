@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from copy import deepcopy
 from difflib import unified_diff
 import json
@@ -37,7 +38,8 @@ class AuditCoverage(BaseModel):
 def narrow(grant):
     return (grant['role'].startswith('Role/') and grant['binding'].startswith('RoleBinding/')
             and grant['scope'] != '*' and (grant['api_group'], grant['resource'], grant['verb']) == ('', 'configmaps', 'get')
-            and len(grant['resource_names']) == 1)
+            and bool(grant['resource_names'])
+            and all(name and name != '*' for name in grant['resource_names']))
 
 
 def check_single_rule(docs, grant, static):
@@ -62,19 +64,24 @@ def check_single_rule(docs, grant, static):
                 and other['scope'] in ('*', namespace)
                 and covers_group(other['api_group'], '') and covers_resource(other['resource'], 'configmaps')
                 and covers_verb(other['verb'], 'get')
-                and (not other['resource_names'] or grant['resource_names'][0] in other['resource_names'])):
+                and (not other['resource_names'] or set(grant['resource_names']).intersection(other['resource_names']))):
             return None
-    expected = {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['get'],
-                'resourceNames': grant['resource_names']}
-    indices = [i for i, rule in enumerate(role.get('rules', [])) if rule == expected]
-    return (role, indices[0]) if len(indices) == 1 else None
+    expected = {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['get']}
+    indices = [
+        i for i, rule in enumerate(role.get('rules', []))
+        if isinstance(rule, dict) and {key: val for key, val in rule.items() if key != 'resourceNames'} == expected
+        and isinstance(rule.get('resourceNames'), list)
+        and all(isinstance(name, str) for name in rule['resourceNames'])
+        and sorted(rule['resourceNames']) == sorted(grant['resource_names'])
+    ]
+    return (role, indices[0], matching[0]) if len(indices) == 1 else None
 
 
 def proposed_diff(docs, grant, static):
     replacement = check_single_rule(docs, grant, static)
     if replacement is None:
         return None
-    role, index = replacement
+    role, index, binding = replacement
     changed = deepcopy(role)
     del changed['rules'][index]
     after = analyze([changed if obj is role else obj for obj in docs])
@@ -87,6 +94,8 @@ def proposed_diff(docs, grant, static):
     return {
         'role': grant['role'],
         'before_rules': role['rules'],
+        'reviewed_binding': {'name': binding['metadata']['name'], 'role_ref': binding['roleRef'],
+                             'subjects': binding['subjects']},
         'proposed_role': changed,
         'unified_diff': ''.join(unified_diff(before_yaml, after_yaml, 'role.before.yaml', 'role.proposed.yaml')),
         'validation': {'method': 'module_a_offline_reanalysis', 'removed_grant_id': grant['grant_id'],
@@ -98,9 +107,10 @@ def evidence_for(baseline, grant, username, coverage, manifest_workloads):
     name = grant['resource_names'][0] if len(grant['resource_names']) == 1 else None
     scope = dict(service_account=username, namespace=grant['scope'], api_group=grant['api_group'],
                  resource=grant['resource'], verb=grant['verb'], name=name)
-    attested = (coverage is not None and coverage.source == baseline.audit_source
+    attested = (bool(grant['resource_names']) and coverage is not None and coverage.source == baseline.audit_source
                 and coverage.observation_window == baseline.observation_window
-                and any(row.model_dump() == scope for row in coverage.complete_named_reads))
+                and all(any(row.model_dump() == {**scope, 'name': name} for row in coverage.complete_named_reads)
+                        for name in grant['resource_names']))
     attributed = [row for workload in baseline.workloads for row in workload.audit]
     in_window = lambda row: (baseline.observation_window.start_inclusive <= timestamp(row.event.timestamp)
                               < baseline.observation_window.end_exclusive)
@@ -167,7 +177,7 @@ def review(docs: list[dict], baseline: Baseline, coverage: AuditCoverage | None 
         ]
         evidence, candidates = evidence_for(baseline, grant, username, coverage, manifest_workloads)
         if narrow(grant):
-            risk = {'level': 'limited', 'reason': 'Retaining this grant permits reading one named ConfigMap.'}
+            risk = {'level': 'limited', 'reason': 'Retaining this grant permits reading the listed ConfigMaps.'}
         else:
             risk = {'level': 'flagged' if grant['indicators'] else 'unassessed',
                     'reason': 'See the static permission indicators and granted scope.'}
@@ -177,6 +187,11 @@ def review(docs: list[dict], baseline: Baseline, coverage: AuditCoverage | None 
         if (evidence['incomplete_audit_ids'] or baseline.audit_coverage.get('status') != 'input_only'
                 or any(baseline.audit_coverage.get(key) != 0 for key in gap_fields)):
             reasons.append('audit_coverage_gaps')
+        if ('ingestion_status' in baseline.audit_coverage
+                and (baseline.audit_coverage['ingestion_status'] != 'reading'
+                     or any(baseline.audit_coverage.get(key, 0) for key in
+                            ('capture_gaps', 'retention_gap', 'expired_on_arrival', 'poll_before_window_end')))):
+            reasons.append('live_audit_ingestion_incomplete')
         if (baseline.snapshot_coverage != 'snapshot_only'
                 or timestamp(baseline.snapshot_captured_at) < baseline.observation_window.end_exclusive):
             reasons.append('workload_snapshot_coverage_unconfirmed')
@@ -225,6 +240,19 @@ def review(docs: list[dict], baseline: Baseline, coverage: AuditCoverage | None 
             'evidence': evidence, 'proposal': proposal,
             'audit_only_decision': 'retain' if evidence['observed_use_ids'] else 'propose_removal',
         })
+    modeled = Counter(row['grant']['subject'] for row in recommendations)
+    exercised = Counter(row['grant']['subject'] for row in recommendations if row['evidence']['observed_use_ids'])
+    for row in recommendations:
+        subject = row['grant']['subject']
+        schedule = row['evidence']['schedule']
+        slots = schedule['scheduled_opportunities'] if schedule and schedule['opportunity_status'] == 'evaluated' else None
+        row['confidence_signals'] = {
+            'schedule_coverage': {'nominal_slots': len(slots),
+                                  'slots_with_retained_run': sum(slot['run_observed'] for slot in slots)}
+            if slots is not None else None,
+            'permission_coverage': {'modeled_grants': modeled[subject], 'exercised_grants': exercised[subject]},
+            'peer_corroboration': 'unavailable_for_supported_fixture',
+        }
     return {
         'schema_version': 1, 'method': 'named_configmap_read_review_v1',
         'audit_source': baseline.audit_source,
