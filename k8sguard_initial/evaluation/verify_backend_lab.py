@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -172,7 +173,7 @@ def verify_rbac(api, directory):
         print('PASS scoped writer apply, workload GET 200/403, stale version rejection, retry and rollback GET 200/200')
 
 
-def verify_network(api, directory):
+def verify_network(api, directory, browser_inputs=None):
     # This check owns only the generated policy. Restore the existing lab
     # ingress fixture after temporarily opening the initial test path.
     fixture = Path(__file__).resolve().parents[2] / 'lab' / 'milestone-0' / 'network-policy.yaml'
@@ -277,6 +278,18 @@ def verify_network(api, directory):
         k('exec', 'allowed', '--', 'nslookup', 'kubernetes.default.svc.cluster.local')
         print('PASS retained live Falco process and TCP counts across rotation and duplicate delivery')
         print('PASS generated ingress modeled allow/deny, admission accepted, live required HTTP and DNS preserved, other HTTP timed out')
+        if browser_inputs:
+            browser_inputs.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (browser_inputs / 'network-window.json').write_text(json.dumps(envelope))
+            (browser_inputs / 'network-coverage.json').write_text(json.dumps(declaration))
+            (browser_inputs / 'network-inventory.yaml').write_text(yaml.safe_dump_all([*pod_snapshot, *policies]))
+            browser_db = browser_inputs / 'prototype-evidence.db'
+            if browser_db.exists():
+                raise FileExistsError(browser_db)
+            shutil.copyfile(database, browser_db)
+            browser_db.chmod(0o600)
+            with transaction(browser_db) as db:
+                db.execute('DELETE FROM artifacts')  # keep collector checkpoints, start the browser with empty history
 
 
 def verify_collectors(_api, directory):
@@ -303,7 +316,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     checks = {'rbac': verify_rbac, 'network': verify_network, 'collectors': verify_collectors}
     parser.add_argument('check', choices=checks)
+    parser.add_argument('--browser-inputs', type=Path, help='Export private evidence fixtures for Firefox verification')
     args = parser.parse_args()
+    if args.browser_inputs and args.check != 'network':
+        parser.error('--browser-inputs requires the network check')
     with lab_client():
         pass
     with tempfile.TemporaryDirectory(prefix='k8sguard-backend-') as path:
@@ -311,7 +327,10 @@ def main():
                           K8SGUARD_ENABLE_LAB_DRY_RUN='1', K8SGUARD_LAB_REVIEWER='lab-verifier',
                           K8SGUARD_LAB_CONTROL_TOKEN=secrets.token_urlsafe())
         with TestClient(app) as api:
-            checks[args.check](api, Path(path))
+            if args.browser_inputs:
+                verify_network(api, Path(path), args.browser_inputs)
+            else:
+                checks[args.check](api, Path(path))
 
 
 if __name__ == '__main__':

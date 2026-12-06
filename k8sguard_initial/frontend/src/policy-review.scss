@@ -1,4 +1,4 @@
-.policy-review {
+.review-workbench {
   --pr-ink: #0b1b33;
   --pr-muted: #53657d;
   --pr-line: #dce4f0;
@@ -198,8 +198,6 @@
       th { box-shadow: inset 3px 0 #326ce5; }
     }
 
-    td:nth-child(3) { text-transform: capitalize; }
-
     small {
       display: block;
       color: var(--pr-muted);
@@ -366,9 +364,25 @@
 }
 
 @media (max-width: 1130px) {
-  .policy-review .pr-review-grid { grid-template-columns: minmax(0, 1fr); }
+  .review-workbench .pr-review-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 715px) {
-  .policy-review form { grid-template-columns: minmax(0, 1fr); }
-  .policy-review .pr-table { min-width: 455px; }
+  .review-workbench form { grid-template-columns: minmax(0, 1fr); }
+  .review-workbench .pr-table { min-width: 455px; }
+}
+
+.review-workbench {
+  .pr-object-list {
+    display: grid;
+    gap: 7px;
+    padding: 0;
+    list-style: none;
+
+    button {
+      width: 100%;
+      text-align: left;
+    }
+  }
+
+  &.scan-findings .pr-table tbody th { width: auto; }
 }
