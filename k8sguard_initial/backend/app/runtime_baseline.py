@@ -1,12 +1,13 @@
 """Versioned local API for inspecting a normalized workload replay report."""
-from datetime import datetime
+from datetime import datetime, timezone
+from hashlib import sha256
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, ValidationError, model_validator
 
 from .audit_replay import counts_as_permission_use, timestamp
-from .evidence_store import configured_path, get, put, transaction
+from .evidence_store import configured_path, encoded, get, put, transaction
 
 router = APIRouter(prefix='/api/baselines', tags=['runtime baseline'])
 MAX_REPORT_BYTES = 2 * 1024 * 1024
@@ -277,8 +278,15 @@ def current_baseline(request: Request):
 
 def store_baseline(request, baseline, db=None):
     if db is not None:
+        value = baseline.model_dump(mode='json')
+        identifier = sha256(encoded(value).encode()).hexdigest()
+        if get(db, 'baseline_history', identifier) is None:
+            put(db, 'baseline_history', identifier,
+                {'baseline': value, 'stored_at': datetime.now(timezone.utc).isoformat()})
+        db.execute("DELETE FROM artifacts WHERE kind='baseline_history' AND seq NOT IN "
+                   "(SELECT seq FROM artifacts WHERE kind='baseline_history' ORDER BY seq DESC LIMIT 32)")
         db.execute("DELETE FROM artifacts WHERE kind='baseline' AND id='current'")
-        put(db, 'baseline', 'current', baseline.model_dump(mode='json'))
+        put(db, 'baseline', 'current', value)
     elif path := configured_path():
         with transaction(path) as connection:
             store_baseline(request, baseline, connection)
@@ -320,6 +328,62 @@ class Materialization(BaseModel):
     falco_source: Text
     window: Window
     snapshot: dict
+
+
+def storage_required():
+    path = configured_path()
+    if not path:
+        raise HTTPException(status_code=503, detail='Persistent evidence storage is disabled.')
+    return path
+
+
+@router.get('/history')
+def baseline_history():
+    with transaction(storage_required()) as db:
+        rows = [(identifier, get(db, 'baseline_history', identifier)) for (identifier,) in db.execute(
+            "SELECT id FROM artifacts WHERE kind='baseline_history' ORDER BY seq DESC",
+        )]
+    return {'schema_version': 1, 'baselines': [
+        {'id': identifier, 'stored_at': row['stored_at'], 'observation_window': row['baseline']['observation_window'],
+         'audit_source': row['baseline']['audit_source'], 'falco_source': row['baseline']['falco_source']}
+        for identifier, row in rows
+    ]}
+
+
+@router.get('/history/{identifier}', response_model=Baseline)
+def historical_baseline(identifier: str):
+    with transaction(storage_required()) as db:
+        row = get(db, 'baseline_history', identifier)
+    if row is None:
+        raise HTTPException(status_code=404, detail='Baseline unavailable or no longer retained.')
+    return row['baseline']
+
+
+@router.get('/deviations')
+def deviations(reference: str, observed: str):
+    prior, current = (Baseline.model_validate(historical_baseline(key)) for key in (reference, observed))
+    a, b = prior.observation_window, current.observation_window
+    if ((prior.audit_source, prior.falco_source) != (current.audit_source, current.falco_source)
+            or a.end_exclusive > b.start_inclusive
+            or a.end_exclusive - a.start_inclusive != b.end_exclusive - b.start_inclusive):
+        raise HTTPException(status_code=409, detail='Use ordered, nonoverlapping windows of equal length from the same sources.')
+    earlier = {row.workload.uid: row for row in prior.workloads}
+    comparisons = []
+    counts = ('api_permission_uses', 'api_denied_requests', 'process_observations', 'tcp_connect_observations')
+    for row in current.workloads:
+        old = earlier.get(row.workload.uid)
+        schedule = row.scheduling.configuration
+        comparisons.append({
+            'workload': row.workload,
+            'count_deltas': {key: getattr(row, key) - getattr(old, key) for key in counts}
+            if old and old.workload == row.workload else None,
+            'nominal_slots_without_retained_run': [slot.time for slot in schedule.scheduled_opportunities
+                                                  if not slot.run_observed] if schedule else [],
+        })
+    return {'schema_version': 1, 'method': 'observed_count_delta', 'reference': reference, 'observed': observed,
+            'workloads': comparisons, 'reference_coverage': {'audit': prior.audit_coverage, 'falco': prior.falco_coverage},
+            'observed_coverage': {'audit': current.audit_coverage, 'falco': current.falco_coverage},
+            'interpretation': 'Observed count differences and nominal slots are bounded by capture and snapshot coverage.'}
 
 
 @router.post('', response_model=Baseline)

@@ -81,3 +81,27 @@ def test_materialized_baseline_survives_api_reopen_and_reports_missing_input(tmp
     assert result['observed_permission_uses'] == 1
     with TestClient(app) as api:
         assert api.get('/api/baselines/current').json() == result
+        earlier, = api.get('/api/baselines/history').json()['baselines']
+        assert api.get(f"/api/baselines/history/{earlier['id']}").json() == result
+        second_end = END + timedelta(minutes=1)
+        envelope['window'] = {'start_inclusive': END.isoformat(), 'end_exclusive': second_end.isoformat()}
+        envelope['snapshot']['captured_at'] = second_end.isoformat()
+        later = api.post('/api/baselines/materialize', files={'snapshot': ('window.json', json.dumps(envelope))})
+        assert later.status_code == 200
+        newest = api.get('/api/baselines/history').json()['baselines'][0]
+        response = api.get('/api/baselines/deviations', params={'reference': earlier['id'], 'observed': newest['id']})
+        assert response.status_code == 200
+        assert response.json()['observed_coverage']['audit']['poll_before_window_end'] == 1
+
+
+def test_unsupported_schema_is_preserved(tmp_path):
+    import sqlite3
+
+    path = tmp_path / 'future.db'
+    with sqlite3.connect(path) as connection:
+        connection.execute('PRAGMA user_version = 99')
+    with pytest.raises(ValueError, match='Unsupported'):
+        with transaction(path):
+            pytest.fail('Unsupported schemas must not be opened')
+    with sqlite3.connect(path) as connection:
+        assert connection.execute('PRAGMA user_version').fetchone()[0] == 99
