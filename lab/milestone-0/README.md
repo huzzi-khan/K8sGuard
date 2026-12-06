@@ -407,6 +407,59 @@ delivery. The offline tests inject interruption during data persistence,
 test delayed records and retention, and confirm that known missing data
 blocks recommendations.
 
+## Verify the frontend prototype and capture report screenshots
+
+Run the Node 22 and Python 3.11 commands from the repository root with the
+backend environment active. Ensure ports 8000, 5174 and 4445 are free before
+starting. The Firefox verifier launches its own FastAPI processes on port
+8000 and uses the same backend API contracts as the dashboard.
+
+```bash
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+(cd k8sguard_initial/backend && PYTHONPATH=. python -m pytest tests -q)
+python k8sguard_initial/evaluation/ci_smoke.py
+lab/milestone-0/lab.sh verify
+lab/milestone-0/lab.sh verify-runtime
+lab/milestone-0/lab.sh verify-audit-replay
+lab/milestone-0/lab.sh verify-falco-baseline
+
+umask 077
+private_dir=$(mktemp -d "$HOME/snap/firefox/common/k8sguard-report.XXXXXX")
+python k8sguard_initial/evaluation/verify_backend_lab.py network --browser-inputs "$private_dir"
+python k8sguard_initial/evaluation/rbac_review_check.py --lab-inputs "$private_dir"
+npm --prefix k8sguard_initial/frontend ci --no-audit --no-fund
+npm --prefix k8sguard_initial/frontend run build
+```
+
+Start the built frontend and geckodriver in separate terminals. A Firefox
+installation outside Snap can use any private directory accessible to the
+browser instead of the Snap path above.
+
+```bash
+(cd k8sguard_initial/frontend && npm exec -- vite preview --host 127.0.0.1 --port 5174 --strictPort)
+geckodriver --host 127.0.0.1 --port 4445
+```
+
+Run the verifier in the first terminal with the same private directory and backend environment.
+
+```bash
+python -u k8sguard_initial/evaluation/verify_frontend_prototype.py "$private_dir" \
+  --frontend-url http://127.0.0.1:5174/ --screenshots "$private_dir/screenshots"
+```
+
+The browser check uses a committed synthetic manifest for the scan and
+graph screenshots. It uses two synthetic replay windows for comparison and
+independently materializes the collected lab Falco events. It runs live
+scans through a standard read-only identity and a temporary Pod-only
+identity to show partial warnings. NetworkPolicy review uses the captured
+kind Falco event and the same disposable Pod inventory as the independent
+Calico probe. The browser checks accepted admission, an existing-name
+rejection, and unavailable admission with dry run disabled. It runs the
+existing RBAC Firefox checks on fresh API processes, including drift.
+Keep the input reports, SQLite files, tokens, kubeconfigs, API logs and raw
+events private. Only the sanitized screenshots belong in Git.
+
 ## Boundaries, recovery and cleanup
 
 The API binds to `127.0.0.1` on a kind-assigned port. The pinned kind release generates kubeadm v1beta3 input, so `kind.yaml` uses a v1beta3 patch for the audit settings. The fixture HTTP server uses port 8080 inside its pod. The existing API and frontend use `127.0.0.1:8000` and `127.0.0.1:5173` for local development.

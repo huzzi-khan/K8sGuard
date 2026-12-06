@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import './policy-review.scss';
+import {ObservationWindow, Status, UnifiedDiff} from './ReviewUI.jsx';
 
 const decisions = {propose_removal: 'Propose removal', defer: 'Defer', retain: 'Retain'};
 const filters = [['all', 'All'], ['propose_removal', 'Propose'], ['defer', 'Defer'], ['retain', 'Retain']];
@@ -47,19 +47,6 @@ async function readResponse(response) {
   return data;
 }
 
-function Status({tone = 'neutral', children}) {
-  return <span className="pr-status" data-tone={tone}>{children}</span>;
-}
-
-function ObservationWindow({window}) {
-  const stamp = value => value.replace('T', ' ').replace(/(?:Z|\+00:00)$/, ' UTC');
-  return <span className="pr-window">
-    <time dateTime={window.start_inclusive}>{stamp(window.start_inclusive)}</time>
-    <span aria-hidden="true">→</span><span className="pr-visually-hidden">to</span>
-    <time dateTime={window.end_exclusive}>{stamp(window.end_exclusive)}</time>
-  </span>;
-}
-
 function Evidence({row, review}) {
   const {evidence, confidence_signals: signals} = row;
   const audit = review.audit_input_coverage ?? {};
@@ -104,13 +91,7 @@ function Diff({proposal}) {
   return <section>
     <h3>Proposed RBAC diff</h3>
     <p className="pr-muted"><code>{proposal.role}</code></p>
-    <pre className="pr-diff" tabIndex={0} aria-label="Unified RBAC diff"><code>
-      {proposal.unified_diff.trimEnd().split('\n').map((line, index) => {
-        const kind = line.startsWith('---') || line.startsWith('+++') || line.startsWith('@@') ? 'context'
-          : line.startsWith('-') ? 'removed' : line.startsWith('+') ? 'added' : 'unchanged';
-        return <span key={index} data-diff={kind}>{line}{'\n'}</span>;
-      })}
-    </code></pre>
+    <UnifiedDiff text={proposal.unified_diff} label="Unified RBAC diff"/>
   </section>;
 }
 
@@ -271,7 +252,7 @@ export default function PolicyReview({api, onOpenBaseline}) {
   }
 
   const busy = phase !== 'idle';
-  return <div className="policy-review">
+  return <div className="review-workbench policy-review">
     <section className="console-card pr-inputs" aria-labelledby="policy-input-heading" aria-busy={busy}>
       <div className="pr-input-heading">
         <h2 id="policy-input-heading">Review inputs</h2>

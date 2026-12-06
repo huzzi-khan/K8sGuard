@@ -69,8 +69,8 @@ def main():
             expected = next(row for row in original['workloads'] if row['process_observations'] and row['tcp_connect_observations'])
             identity = expected['workload']
             upload(args.live_report)
-            wait_for(lambda: js("return document.querySelector('.runtime-baseline select') && [...document.querySelector('.runtime-baseline select').options].some(o => o.value === arguments[0])", identity['uid']), 'live workload selector')
-            js("const select = document.querySelector('.runtime-baseline select'); select.value=arguments[0]; select.dispatchEvent(new Event('change',{bubbles:true}));", identity['uid'])
+            wait_for(lambda: js("return document.querySelector('.runtime-baseline select[name=workload]') && [...document.querySelector('.runtime-baseline select[name=workload]').options].some(o => o.value === arguments[0])", identity['uid']), 'live workload selector')
+            js("const select = document.querySelector('.runtime-baseline select[name=workload]'); select.value=arguments[0]; select.dispatchEvent(new Event('change',{bubbles:true}));", identity['uid'])
             wait_for(lambda: js("return document.querySelector('.baseline-workload h2')?.textContent === arguments[0]", identity['name']), 'selected live workload')
             schedule = expected['scheduling']
             assert_counts((expected['api_permission_uses'], len(schedule['configuration']['scheduled_opportunities']),
