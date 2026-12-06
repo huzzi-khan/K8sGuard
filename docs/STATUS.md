@@ -1,5 +1,51 @@
 # K8sGuard status
 
+## Frontend prototype checkpoint
+
+The browser and report screenshots use implementation
+`1a5e63e640d8a5f7344d84f12f1e3fe2435641c0`, based on `main` at
+`22d98f5` after [Policy Review PR #6](https://github.com/huzzi-khan/K8sGuard/pull/6).
+The FastAPI backend and wire contracts are unchanged. The frontend reuses
+the table and Radix tab patterns from PR #6 with the existing Sass theme.
+Mobbin MCP remained signed out in Ubuntu, so the documented public
+references from PR #6 guided this pass.
+
+| Check | Result | Observed evidence |
+| --- | --- | --- |
+| Scans and findings | Pass | Firefox rejected invalid YAML and recovered on a valid upload. Keyboard navigation selected a finding, opened its Role in the graph and focused the evidence inspector. The scoped live scan succeeded. A separate Pod-only identity produced partial-collection warnings, which expanded with the keyboard. |
+| Runtime Baseline | Pass | Firefox loaded replay evidence and retained history, preserved attribution gaps, displayed storage-disabled and empty states, and rejected an invalid comparison with HTTP 409. A valid comparison showed one fewer process alert in the second synthetic window. Live materialization read captured Falco evidence and displayed unconfigured audit status for that test source. |
+| RBAC Policy Review | Pass | Firefox passed loading, empty and invalid-input states, keyboard filters and tabs, retain/propose/defer, accepted create and replace, HTTP 422 rejection, and live rules drift. Full Role rules stayed unchanged around each replacement attempt, with resource version `51704` for the accepted dry run and `51707` for the stale attempt. |
+| NetworkPolicy Review | Pass | Firefox showed proposal and deferral, attributed flow evidence, the modeled before/after table, policy diff, accepted dry-run creation, HTTP 409 name conflict, and unavailable admission when disabled. Admission stayed separate from live connectivity. |
+| Independent live lab | Pass | Kind readiness, Calico, audit replay, Gatekeeper, Falco process and TCP probes, and the scheduled Falco baseline passed. The generated ingress policy preserved required HTTP and DNS and blocked the unnecessary HTTP request by timeout. |
+| Build and regressions | Pass | The locked Node 22 build, all 134 backend tests and API smoke passed. |
+
+Run the [prototype verification commands](../lab/milestone-0/README.md#verify-the-frontend-prototype-and-capture-report-screenshots)
+for the production Vite preview, Firefox, isolated API processes, and live
+fixture setup. The workflow runs `python -m pytest tests -q`,
+`evaluation/ci_smoke.py`, `verify_backend_lab.py network --browser-inputs`,
+and `verify_frontend_prototype.py` with the prepared private directory.
+See the [branch CI runs](https://github.com/huzzi-khan/K8sGuard/actions/workflows/ci.yml?query=branch%3Afrontend-prototype).
+
+### FYP report screenshots
+
+| View | Sanitized capture | Input |
+| --- | --- | --- |
+| Scan overview | [scan-overview.webp](screenshots/frontend-prototype/scan-overview.webp) | Committed synthetic manifest |
+| Graph evidence | [graph-evidence.webp](screenshots/frontend-prototype/graph-evidence.webp) | Same scan, with the finding linked to `Role/demo/excessive` |
+| Runtime comparison | [runtime-comparison.webp](screenshots/frontend-prototype/runtime-comparison.webp) | Two synthetic windows |
+| RBAC decision and diff | [rbac-evidence.webp](screenshots/frontend-prototype/rbac-evidence.webp) · [rbac-diff.webp](screenshots/frontend-prototype/rbac-diff.webp) | RBAC review fixture |
+| NetworkPolicy review and admission | [network-review.webp](screenshots/frontend-prototype/network-review.webp) · [network-admission.webp](screenshots/frontend-prototype/network-admission.webp) | Captured kind Falco flow and verified kind API |
+
+The prototype covers the same-namespace IPv4 TCP 8080 ingress fixture with
+an explicit peer inventory. Falco evidence does not establish complete
+traffic capture, and the browser does not treat admission as a live
+connectivity result. Runtime comparisons require equal-length, ordered,
+nonoverlapping windows from the same sources. Live scan findings are bounded
+by the scanner's read scope. Policy writes remain restricted to the backend's
+disposable lab controls. The final PDF and LaTeX remain a separate pass.
+
+## Verified backend checkpoint
+
 **Backend checkpoint · 2026-12-06 · `backend-runtime-and-policy`**
 
 The backend branch starts at the verified existing-Role checkpoint
