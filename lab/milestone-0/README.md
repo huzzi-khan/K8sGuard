@@ -268,12 +268,32 @@ Only server-generated proposals for the `k8sguard-m0` namespace are sent to
 the verified `kind-k8sguard-m0` API. The optional check uses
 `dryRun=All`. A missing Role is checked with dry-run create. For an existing
 Role the backend compares the current rules with the reviewed input and uses
-the live resource version for dry-run replace. The demo Role is absent, so
-its accepted result covers creation of the proposed Role rules. The browser
-shows the operation and the admission result separately from Module A's
-offline grant reanalysis. Querying the Role inventory before and after the
-demo confirms that the checks leave it unchanged. Keep the opt-in API bound
-to loopback.
+the live resource version for dry-run replace. The browser shows the operation
+and the admission result separately from Module A's offline grant reanalysis.
+Keep the opt-in API bound to loopback.
+
+### Check replacement and stale review handling
+
+With a fresh API process, the same frontend, driver and synthetic inputs,
+run from the repository root with the lab tools on PATH:
+
+```bash
+PYTHONPATH=k8sguard_initial/backend python k8sguard_initial/evaluation/verify_policy_review_browser.py "$private_dir" --replace
+```
+
+The verifier uses the existing lab kubeconfig checks and creates only the
+`routine-reader` Role in `k8sguard-m0`. It requires that the Role be absent
+at the start. It seeds both reviewed ConfigMap GET rules, generates the
+review in Firefox and checks for **accepted · dry-run replace**. It then
+removes the fixture's `routine-settings` rule and checks the same review.
+Policy Review reports **unavailable · dry-run replace** with the reason
+“The live Role rules differ from the reviewed input.”
+
+The verifier reads the full stored rules and resource version immediately
+before and after each validation and asserts that both values match. The
+version must differ across the intentional fixture edit. Cleanup deletes
+the fixture using the UID and version returned by the last fixture edit.
+The review remains a dry run throughout.
 
 ## Boundaries, recovery and cleanup
 
