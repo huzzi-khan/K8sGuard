@@ -10,11 +10,12 @@ from .rbac_grant_assessment import permission_records
 from .attack_engine import capability_transitions
 from .cis_checks import evaluate_static_controls
 from .frameworks import annotate
+from .finding_evidence import explain_findings
 from .security_assessment import assess_graph
 from .network_reachability import evaluate_flows
 from .module_a import (
     api_group, derive_attack_paths, inspect_network_policies, inspect_operator_references,
-    inspect_workloads, native_kind, oid as identity, resource_namespace,
+    inspect_workloads, native_kind, oid as identity, pod_containers, pod_spec, resource_namespace,
 )
 
 MAX_DOCUMENTS = 100
@@ -43,10 +44,10 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
     """Initial static rules and RBAC bindings graph, not a complete attack-path engine."""
     g = nx.DiGraph()
     findings: list[dict[str, Any]] = []
-    def add_finding(rule, severity, obj, description):
+    def add_finding(rule, severity, obj, description, **evidence):
         findings.append({"id": f"F-{len(findings)+1:03}", "rule": rule, "severity": severity,
                          "resource": identity(obj), "description": description,
-                         "evidence": {"kind": obj["kind"], "name": obj["metadata"]["name"]}})
+                         "evidence": {"kind": obj["kind"], "name": obj["metadata"]["name"], **evidence}})
     for obj in docs:
         g.add_node(identity(obj), label=obj["metadata"]["name"], kind=obj["kind"],
                    api_group=api_group(obj), namespace=resource_namespace(obj))
@@ -62,13 +63,12 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
                 if 'RBAC_SECRET_READ_PERMISSION' in indicators:
                     add_finding("RBAC_SECRET_READ", "high", o, "Role declares broad access to core Kubernetes Secrets")
         if kind in ("Pod", "Deployment", "DaemonSet", "StatefulSet", "Job", "CronJob"):
-            spec = o.get("spec") or {}
-            if kind == "CronJob": spec = (((spec.get("jobTemplate") or {}).get("spec") or {}).get("template") or {}).get("spec") or {}
-            elif kind == "Job": spec = ((spec.get("template") or {}).get("spec") or {})
-            elif kind != "Pod": spec = ((spec.get("template") or {}).get("spec") or {})
-            for container in (spec.get("containers") or []) + (spec.get("initContainers") or []):
+            spec = pod_spec(o)
+            for container, path in pod_containers(o, spec, ('containers', 'initContainers')):
                 if (container.get("securityContext") or {}).get("privileged") is True:
-                    add_finding("PRIVILEGED_CONTAINER", "critical", o, f'Container {container.get("name", "unnamed")} is privileged')
+                    name = container.get("name", "unnamed")
+                    add_finding("PRIVILEGED_CONTAINER", "critical", o, f'Container {name} is privileged',
+                                container=name, field=f'{path}.securityContext.privileged', value=True)
             sa = spec.get("serviceAccountName", "default")
             sa_id = f'ServiceAccount/{o["metadata"].get("namespace", "default")}/{sa}'
             g.add_node(sa_id, kind="ServiceAccount", label=sa)
@@ -103,6 +103,7 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
                              "Resource-specific checks apply to recognized API groups and kinds. Unrestricted schema-agnostic CRD discovery is outside this scanner.",
                              "CIS-aligned local checks are not official benchmark control audits; missing values are unknown, not pass.",
                              "Conditional attack transitions assume an attacker foothold and usable credentials; they do not prove exploitation.",]})
+    explain_findings(findings, supported, identity)
     result = assess_graph(result)
     result["graph_layout"] = positions(result["nodes"], result["edges"])
     return result

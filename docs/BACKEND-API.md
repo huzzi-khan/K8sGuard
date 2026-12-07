@@ -70,6 +70,23 @@ The Pod-only scanner still shows the echo Pod, while its NetworkPolicy row
 says `denied`. That scan leaves the administrator without evidence about
 which policies select the Pod.
 
+## Finding explanations
+
+`EFFECTIVE_SECRET_READ` and `PRIVILEGED_CONTAINER` include an additive
+`explanation` in the full result and findings endpoint. The existing
+`severity` describes impact. `explanation.confidence` describes whether the
+snapshotted evidence directly supports the finding (`configuration_evidence`)
+or warrants conditional review (`conditional`). Source rows identify the
+Kubernetes object, field, supported value and whether the source was
+observed. A directly matched RBAC rule reports its `rules[n]` field. A rule
+resolved through aggregation reports the effective rule.
+
+Read these fields alongside the scan's separate `coverage` and
+`unresolved_references`. A coverage gap never creates a severity-bearing
+finding. The graph retains the existing assessment fields and uses
+`conditional_review` for a Secret-read finding whose subject or binding
+evidence remains unresolved. See the [rule decisions](FINDING-SEVERITY.md).
+
 ## Runtime window and source health
 
 The materialization upload uses the collector's source labels and a half-open

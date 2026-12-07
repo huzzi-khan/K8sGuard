@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {collected, edgeKey, kind, name, relation} from './clusterGraph.js';
+import {findingHighlight} from './findingPresentation.js';
 
 const KIND = {
   ServiceAccount: ['circle', '#dce7fd', '#326ce5'], Pod: ['circle', '#dce7fd', '#326ce5'],
@@ -9,7 +10,9 @@ const KIND = {
   ConfigMap: ['square', '#e4f6ec', '#16704f'], NetworkPolicy: ['hex', '#eee5ff', '#7751bb'],
   ClusterIssuer: ['hex', '#fdeaf0', '#a21b47'], CustomResourceDefinition: ['hex', '#def5f3', '#0b8585'],
 };
-const COLORS = {topology: '#617997', access: '#326ce5', network: '#0d8285', operators: '#7751bb', findings: '#bd2547'};
+const COLORS = {topology: '#617997', access: '#326ce5', network: '#0d8285', operators: '#7751bb'};
+const HIGHLIGHTS = {risk: '#bd2547', review: '#986320', finding: '#526c98'};
+const styles = {risk: 'Evidenced configuration', review: 'Conditional concern', finding: 'Finding', unflagged: 'Unflagged'};
 const shorten = value => value.length > 24 ? value.slice(0, 23) + '…' : value;
 
 function Shape({node}) {
@@ -45,6 +48,7 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
     node.id, {x: width * ((i % columns) + .5) / columns, y: Math.floor(i / columns) * 115 + 85},
   ]));
   const color = COLORS[layer] || COLORS.topology;
+  const findingsLayer = layer === 'findings';
   function zoom(multiplier) {
     setCamera(previous => {
       const k = Math.max(.65, Math.min(2.5, previous.k * multiplier));
@@ -69,9 +73,11 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
         if (drag.current) setCamera({...camera, x: event.clientX - drag.current.x, y: event.clientY - drag.current.y});
       }}
       onLostPointerCapture={() => { drag.current = null; }}>
-      <defs><marker id="hg-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
-        <path d="M0 0 8 4.5 0 9" fill="none" stroke={color} strokeWidth="1.4"/>
-      </marker></defs>
+      <defs>{Object.entries({default: color, ...HIGHLIGHTS}).map(([state, stroke]) =>
+        <marker key={state} id={`hg-arrow-${state}`} markerWidth="9" markerHeight="9" refX="8" refY="4.5"
+          orient="auto" markerUnits="userSpaceOnUse">
+          <path d="M0 0 8 4.5 0 9" fill="none" stroke={stroke} strokeWidth="1.4"/>
+        </marker>)}</defs>
       <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.k})`}>
         {edges.map(edge => {
           const from = coords.get(edge.source), to = coords.get(edge.target);
@@ -80,25 +86,32 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
           const distance = Math.hypot(dx, dy);
           const path = `M${from.x + dx / distance * 24} ${from.y + dy / distance * 24} L${to.x - dx / distance * 26} ${to.y - dy / distance * 26}`;
           const id = edgeKey(edge), label = relation(edge).replaceAll('_', ' ');
+          const highlight = findingsLayer ? findingHighlight(edge) : null;
+          const marker = HIGHLIGHTS[highlight] ? highlight : 'default';
           return <g key={id} className="hg-edge" role="button" tabIndex={0}
-            aria-label={`${edge.source} ${label} ${edge.target}`}
+            data-highlight={highlight || undefined}
+            aria-label={`${edge.source} ${label} ${edge.target}${highlight ? ' · ' + styles[highlight] : ''}`}
             aria-pressed={selection?.id === id} onClick={() => onEdge(edge)}
             onKeyDown={event => activate(event, () => onEdge(edge))}>
-            <path d={path} fill="none" stroke={color} strokeWidth={selection?.id === id ? 3.5 : 2} markerEnd="url(#hg-arrow)"/>
+            <path d={path} fill="none" stroke={HIGHLIGHTS[highlight] || color}
+              strokeWidth={selection?.id === id || HIGHLIGHTS[highlight] ? 3.5 : 2}
+              markerEnd={`url(#hg-arrow-${marker})`}/>
             <path d={path} fill="none" stroke="transparent" strokeWidth="16"/>
             <title>{label}</title>
           </g>;
         })}
         {nodes.map(node => {
           const reference = !collected(node, isSample);
+          const highlight = findingsLayer ? findingHighlight(node, findingNodes.has(node.id)) : null;
           const point = coords.get(node.id);
           return <g key={node.id} className="hg-node" data-reference={reference || undefined} transform={`translate(${point.x} ${point.y})`}
-            role="button" tabIndex={0} aria-label={node.id} aria-pressed={selection?.id === node.id}
+            role="button" tabIndex={0} aria-label={`${node.id}${highlight ? ' · ' + styles[highlight] : ''}`}
+            data-highlight={highlight || undefined} aria-pressed={selection?.id === node.id}
             data-object-id={node.id} onClick={() => onNode(node)}
             onKeyDown={event => activate(event, () => onNode(node))}>
             <rect className="hg-node-hit" x="-64" y="-26" width="128" height="75" rx="8" fill="transparent"/>
             {selection?.id === node.id && <circle r="27" className="hg-selected"/>}
-            {layer === 'findings' && findingNodes.has(node.id) && <circle r="23" fill="none" stroke={color} strokeWidth="2"/>}
+            {HIGHLIGHTS[highlight] && <circle r="23" fill="none" stroke={HIGHLIGHTS[highlight]} strokeWidth="2"/>}
             <Shape node={node}/>
             <text className="hg-node-text" y="36" textAnchor="middle">{shorten(name(node))}</text>
             <text className="hg-node-kind" y="51" textAnchor="middle">{shorten(kind(node))}</text>

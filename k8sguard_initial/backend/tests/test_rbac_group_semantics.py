@@ -8,7 +8,7 @@ def docs(group='', resources=('secrets',), verbs=('get',), resource_names=()):
         {'apiVersion':'rbac.authorization.k8s.io/v1','kind':'Role','metadata':{'name':'reader-role','namespace':'team'},
          'rules':[{'apiGroups':[group],'resources':list(resources),'verbs':list(verbs),'resourceNames':list(resource_names)}]},
         {'apiVersion':'rbac.authorization.k8s.io/v1','kind':'RoleBinding','metadata':{'name':'bind','namespace':'team'},
-         'roleRef':{'kind':'Role','name':'reader-role'},
+         'roleRef':{'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'reader-role'},
          'subjects':[{'kind':'ServiceAccount','namespace':'team','name':'reader'}]},
     ]
 
@@ -76,3 +76,12 @@ def test_custom_api_role_node_is_not_misclassified_as_core_secret_read():
 def test_named_secret_role_not_misclassified_as_broad_access():
     result = analyze(docs(resource_names=('named-secret',)))
     assert 'RBAC_SECRET_READ' not in {f['rule'] for f in result['findings']}
+
+
+def test_unverified_role_reference_stays_conditional():
+    snapshot = docs()
+    snapshot[2]['roleRef']['apiGroup'] = 'example.io'
+    result = analyze(snapshot)
+    finding = next(f for f in result['findings'] if f['rule'] == 'EFFECTIVE_SECRET_READ')
+    assert finding['explanation']['confidence'] == 'conditional'
+    assert any(edge['security_state'] == 'review' for edge in result['edges'] if edge['relation'] == 'grants_role')
