@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {sourceObjects} from './ScanFindings.jsx';
+import FrameworkReferences from './FrameworkReferences.jsx';
 import GraphDiagram from './GraphDiagram.jsx';
 import {CoverageEvidence, Explanation, FindingCoverage, FindingExplanation, GrantEvidence, OperatorReferenceEvidence, TransitionExplanation} from './GraphEvidence.jsx';
 import {
@@ -318,10 +319,12 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
                 ? <div className="hg-evidence" data-current-finding="true" key={finding.id}>
                   <b>{finding.rule}</b><small>{finding.severity} · {finding.description}</small>
                   <details><summary>Collected finding evidence</summary><pre>{JSON.stringify(finding.evidence, null, 2)}</pre></details>
+                  {!assessedFindingIds.has(finding.id) && <details><summary>Framework references</summary><FrameworkReferences item={finding}/></details>}
                 </div>
                 : !assessedFindingIds.has(finding.id) && <details className="hg-raw" key={finding.id}>
                   <summary>{finding.rule} · {finding.severity}</summary><p>{finding.description}</p>
                   <pre>{JSON.stringify(finding.evidence, null, 2)}</pre>
+                  <FrameworkReferences item={finding}/>
                 </details>)}
             {selectedAssessments.filter(assessment => !explainedIds.has(assessment.finding_id))
               .map(assessment => <Explanation key={assessment.id} assessment={assessment}

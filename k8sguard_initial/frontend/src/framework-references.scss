@@ -1,0 +1,22 @@
+.framework-references {
+  display: grid;
+  gap: 9px;
+
+  article {
+    border: 1px solid #dce4f0;
+    border-radius: 7px;
+    padding: 10px;
+    color: #152b45;
+    background: #fbfcfe;
+  }
+
+  p { margin: 7px 0; font-size: 12px; line-height: 1.5; }
+  a { color: #2557c4; font-size: 12px; }
+}
+
+.framework-reference-title {
+  display: grid;
+  gap: 4px;
+
+  span { color: #536780; font-size: 11px; font-weight: 650; }
+}

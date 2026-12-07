@@ -37,7 +37,8 @@ def test_assessments_include_no_fabricated_cis_control_ids():
     data = analyze(parse_manifests((BASE / 'insecure.yaml').read_bytes()))
     for a in data['graph_assessments']:
         assert all(mapping.get('benchmark_version') is None for mapping in a['cis_kubernetes'])
-        assert all(mapping.get('mapping_status', '').endswith('pending_v2.1_primary_review') or mapping.get('control_id') is None for mapping in a['cis_kubernetes'])
+        assert all(mapping['mapping_status'] == 'local_static_indicator' and mapping['control_id'] is None
+                   for mapping in a['cis_kubernetes'])
 
 
 def test_secret_read_evidence_identifies_the_observed_binding_subject_and_rule():

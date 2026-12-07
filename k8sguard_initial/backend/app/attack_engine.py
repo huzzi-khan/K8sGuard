@@ -38,18 +38,18 @@ def capability_transitions(docs: list[dict], grants: list[dict], graph) -> list[
             deploy_pod = (covers_group_any(groups, '') and bool(resources & {'pods', '*'}) or covers_group_any(groups, 'apps') and 'deployments' in resources) and bool(verbs & {'create', '*'})
             candidates = []
             if read_secrets:
-                candidates.append(('POTENTIAL_SECRET_ACCESS', 'high', 'Kubernetes API read of Secret objects', 'T1078'))
+                candidates.append(('POTENTIAL_SECRET_ACCESS', 'high', 'Kubernetes API read of Secret objects'))
             if mutate_binding:
-                candidates.append(('POTENTIAL_RBAC_MUTATION', 'critical', 'Kubernetes RBAC binding modification', 'T1078'))
+                candidates.append(('POTENTIAL_RBAC_MUTATION', 'critical', 'Kubernetes RBAC binding modification'))
             if 'RBAC_ESCALATE_PERMISSION' in indicators:
-                candidates.append(('POTENTIAL_RBAC_ESCALATE', 'critical', 'Potential permission to create/update Roles beyond own granted rights', 'T1078'))
+                candidates.append(('POTENTIAL_RBAC_ESCALATE', 'critical', 'Potential permission to create/update Roles beyond own granted rights'))
             if 'RBAC_BIND_PERMISSION' in indicators:
-                candidates.append(('POTENTIAL_RBAC_BIND', 'critical', 'Potential permission to bind additional role privileges', 'T1078'))
+                candidates.append(('POTENTIAL_RBAC_BIND', 'critical', 'Potential permission to bind additional role privileges'))
             if 'RBAC_IMPERSONATE_PERMISSION' in indicators:
-                candidates.append(('POTENTIAL_IDENTITY_IMPERSONATION', 'critical', 'Potential ability to impersonate Kubernetes identities', 'T1078'))
+                candidates.append(('POTENTIAL_IDENTITY_IMPERSONATION', 'critical', 'Potential ability to impersonate Kubernetes identities'))
             if deploy_pod:
-                candidates.append(('POTENTIAL_WORKLOAD_CREATION', 'high', 'Workload creation permission', 'T1610'))
-            for rule, severity, effect, technique in candidates:
+                candidates.append(('POTENTIAL_WORKLOAD_CREATION', 'high', 'Workload creation permission'))
+            for rule, severity, effect in candidates:
                 key = workload, sa, grant['binding'], grant['role'], rule, grant['scope']
                 if key in seen:
                     continue
@@ -74,7 +74,7 @@ def capability_transitions(docs: list[dict], grants: list[dict], graph) -> list[
                         'unknowns': ['Attacker foothold is hypothetical', 'Credentials have not been observed', 'API reachability and runtime authorization have not been verified'],
                         'framework_mappings_are_detection_context_not_proof_of_attack': True,
                     },
-                    'scope': grant['scope'], 'mitre_technique': technique,
+                    'scope': grant['scope'], 'mitre_technique': None,
                     'evidence': {'binding': grant['binding'], 'role': grant['role'], 'apiGroups': grant['apiGroups'], 'verbs': grant['verbs'],
                                  'resources': grant['resources'], 'resourceNames': grant['resourceNames']},
                     'confidence': 'conditional; not an observed compromise'})

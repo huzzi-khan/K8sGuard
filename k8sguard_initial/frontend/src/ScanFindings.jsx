@@ -1,5 +1,6 @@
 import React from 'react';
 import {Status, words} from './ReviewUI.jsx';
+import FrameworkReferences from './FrameworkReferences.jsx';
 
 const tones = {critical: 'failure', high: 'failure', medium: 'defer'};
 
@@ -61,15 +62,10 @@ export default function ScanFindings({scan, selectedId, onSelect, onOpenGraph, o
             </li>)}</ul> : <p>No object reference in this finding.</p>}
           </section>
           {selected.evidence && <section><h3>Collected evidence</h3><pre className="pr-diff" tabIndex={0}><code>{JSON.stringify(selected.evidence, null, 2)}</code></pre></section>}
-          {!!(selected.mitre_attack?.length || selected.cis_kubernetes?.length) && <section>
-            <h3>Reference mappings</h3>
-            <ul className="pr-reasons">
-              {selected.mitre_attack?.map(item => <li key={item.technique_id}>
-                <a href={item.url} target="_blank" rel="noreferrer">{item.technique_id} · {item.name}</a>
-              </li>)}
-              {selected.cis_kubernetes?.map((item, i) => <li key={i}>CIS · {item.title || item.topic}</li>)}
-            </ul>
-          </section>}
+          <section>
+            <h3>Framework references</h3>
+            <FrameworkReferences item={selected}/>
+          </section>
         </div>
       </aside>
     </div>}

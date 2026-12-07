@@ -83,12 +83,9 @@ For a fresh Git repository, copy **the contents** of this folder into the reposi
 
 ## Stage 4: MITRE ATT&CK / CIS crosswalk
 
-The scan result now provides `mitre_attack` and `cis_kubernetes` entries on findings and candidate capability paths. MITRE references describe *potential enabling conditions*, not observed attacks. Technique-reference graph edges are marked `semantic_only: true` and **must not be traversed as attacker movement edges**.
+The scan result provides contextual `mitre_attack` and `cis_kubernetes` references. ATT&CK entries explain the potential behavior or relevant configuration condition and carry source and evidence limits. Technique graph edges are marked `semantic_only: true`.
 
-CIS Kubernetes Benchmark mappings are **topics**, without numbered controls or compliance scores. Before claiming control-level compliance, select a published CIS Kubernetes Benchmark version compatible with the evaluated Kubernetes distribution/version and verify each rule against that source.
-
-Next engineering milestones: selector-aware NetworkPolicy reachability, genuinely multi-hop validated graph rules, generalized CRD discovery, read-only live cluster ingestion, interactive graph visualization, and Kubescape baseline evaluation. Do not describe these as completed.
-
+CIS references are local indicators and carry an unassessed benchmark status. The kind lab reference is the upstream CIS Kubernetes Benchmark v2.0.1. See the [framework mapping decisions and sources](../docs/FRAMEWORK-MAPPINGS.md).
 
 ## Stage 5 patch
 - Local CORS origins localhost and 127.0.0.1 (Vite ports 5173/5174) supported. Configure frontend API via `VITE_API_URL` if needed.

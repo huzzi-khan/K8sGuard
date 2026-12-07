@@ -1,4 +1,5 @@
 import React from 'react';
+import FrameworkReferences from './FrameworkReferences.jsx';
 import {coverageStatus, policyVisibility} from './clusterGraph.js';
 import {findingCoverageGaps, isRbacInput} from './findingPresentation.js';
 
@@ -9,10 +10,10 @@ export function Explanation({assessment,grants=[]}){
  return <article className={'hg-explain '+(isReview?'hg-explain-review':'')}>
   <div className="hg-explain-head"><b>{a.rule||'Security assessment'}</b><span>{a.severity||'unclassified'} · {isReview?'Review required':'Risk indicator'}</span></div>
   <div className="hg-explain-section"><strong>01 · Verified configuration evidence</strong>{facts.map((x,i)=><p key={i}>{x}</p>)}{Object.keys(evidence).length>0&&<details><summary>View exact collected evidence</summary><pre>{JSON.stringify(evidence,null,2)}</pre></details>}</div>
+  <details className="hg-explain-section"><summary>Framework references</summary><FrameworkReferences item={a}/></details>
   <div className="hg-explain-section"><strong>02 · Security interpretation</strong><p>{a.interpretation||'This finding describes a static configuration condition, not observed exploitation.'}</p></div>
   <div className="hg-explain-section"><strong>03 · Prerequisites and unknowns</strong>{unknowns.map((x,i)=><p key={i}>• {x}</p>)}</div>
   {grants.length>0&&<div className="hg-explain-section"><strong>04 · Effective authorization grants ({grants.length})</strong>{grants.map(g=><details key={g.grant_id}><summary>{g.verb} · {g.resource} · {g.scope}</summary><pre>{JSON.stringify(g,null,2)}</pre></details>)}</div>}
-  <FrameworkEvidence assessment={a}/>
  </article>
 }
 export function TransitionExplanation({path}){const x=path.explainability||{};return <div className="hg-transition"><h3>Configuration fact</h3><p>{x.configuration_fact||'Supporting Kubernetes artifact relationships are derived from static input.'}</p><h3>Hypothesized consequence</h3><p>{x.hypothesis||path.possible_effect||path.description||'Conditional capability'}</p><h3>Required preconditions</h3>{(path.preconditions||[]).map((x,i)=><p key={i}>• {x}</p>)}<h3>Not verified</h3>{(x.unknowns||[]).map((u,i)=><p key={i}>• {u}</p>)}{path.credential_evidence&&<details><summary>ServiceAccount credential evidence</summary><pre>{JSON.stringify(path.credential_evidence,null,2)}</pre></details>}<p className="hg-caveat">This is a potential transition. K8sGuard has not observed an exploit.</p></div>}
@@ -74,10 +75,6 @@ export function GrantEvidence({grant, rules, objectLink}) {
 }
 
 
-function FrameworkEvidence({assessment: a}) {
-  return <div className="hg-explain-section"><strong>Framework mapping · context, not exploit proof</strong>{(a.mitre_attack||[]).length===0&&(a.cis_kubernetes||[]).length===0&&<p>No framework mapping supplied for this assessment.</p>}{(a.mitre_attack||[]).map((m,i)=><p key={'m'+i}>MITRE ATT&amp;CK · {m.technique_id||m.id||'unverified'} · {m.name||m.technique||'Technique reference'} (detection context)</p>)}{(a.cis_kubernetes||[]).map((c,i)=><p key={'c'+i}>CIS upstream candidate · {c.control_id||c.topic||'unverified'} · exact v2.1.0 control applicability pending primary-source verification</p>)}</div>;
-}
-
 const severityLabel = {critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Informational'};
 
 export function FindingExplanation({finding, coverage, objectLink, active}) {
@@ -120,7 +117,7 @@ export function FindingExplanation({finding, coverage, objectLink, active}) {
     {!!explanation.limits?.length && <details className="hg-explain-section">
       <summary>Evidence limits</summary><ul>{explanation.limits.map(limit => <li key={limit}>{limit}</li>)}</ul>
     </details>}
-    <details className="hg-explain-section"><summary>Framework mappings</summary><FrameworkEvidence assessment={finding}/></details>
+    <details className="hg-explain-section"><summary>Framework references</summary><FrameworkReferences item={finding}/></details>
   </article>;
 }
 
