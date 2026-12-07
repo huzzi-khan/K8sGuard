@@ -1,122 +1,326 @@
-import React, {useMemo,useState,useEffect,useRef,useCallback} from 'react';
-import './attack-graph.scss';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import {sourceObjects} from './ScanFindings.jsx';
-const KIND={ServiceAccount:['circle','#dce7fd','#326ce5'],Pod:['circle','#dce7fd','#326ce5'],Deployment:['circle','#dce7fd','#326ce5'],Role:['square','#e4ecfb','#2557c4'],ClusterRole:['square','#e4ecfb','#2557c4'],RoleBinding:['diamond','#f0f4fb','#8393ad'],ClusterRoleBinding:['diamond','#f0f4fb','#8393ad'],Secret:['square','#fff0d6','#b97710'],ConfigMap:['square','#e4f6ec','#16704f'],NetworkPolicy:['hex','#eee5ff','#7751bb'],ClusterIssuer:['hex','#fdeaf0','#a21b47'],CustomResourceDefinition:['hex','#def5f3','#0b8585']};
-const kind=n=>String(n?.kind||n?.type||n?.id?.split('/')[0]||'Resource');
-const ns=n=>String(n?.namespace||n?.id?.split('/')[1]||'cluster');
-const name=n=>String(n?.label||n?.name||n?.id?.split('/').pop()||'Unknown');
-const cut=(s,n=24)=>String(s).length>n?String(s).slice(0,n-1)+'…':String(s);
-const rel=e=>String(e.relation||e.type||'related');
-const relationClass=e=>/cross|reference|issuer|operator/i.test(rel(e))?'cross':/role|grant|permission|bound/i.test(rel(e))?'rbac':/network|flow|produces/i.test(rel(e))?'flow':'normal';
-const COLORS={cross:'#a51c45',rbac:'#326ce5',flow:'#0d8285',normal:'#91a5c1'};
-const key=e=>`${e.source}\u0000${e.target}\u0000${rel(e)}`;
-const CORE=/^(kube-system|kube-public|kube-node-lease|local-path-storage)$/;
-function Explanation({assessment,grants=[]}){
- const a=assessment, evidence=a.evidence||{}, isReview=a.classification==='conditional_review';
- const facts=[a.description, evidence.binding&&`Binding: ${evidence.binding}`,evidence.role&&`Role: ${evidence.role}`, evidence.scope&&`Effective scope: ${evidence.scope}`].filter(Boolean);
- const unknowns=isReview?['The cross-scope reference alone does not establish an authorization bypass.','Effective access and runtime behavior require additional evidence.']:['An attacker foothold has not been observed.','Runtime credential use, reachability, and successful exploitation have not been verified.'];
- return <article className={'hg-explain '+(isReview?'hg-explain-review':'')}>
-  <div className="hg-explain-head"><b>{a.rule||'Security assessment'}</b><span>{a.severity||'unclassified'} · {isReview?'Review required':'Risk indicator'}</span></div>
-  <div className="hg-explain-section"><strong>01 · Verified configuration evidence</strong>{facts.map((x,i)=><p key={i}>{x}</p>)}{Object.keys(evidence).length>0&&<details><summary>View exact collected evidence</summary><pre>{JSON.stringify(evidence,null,2)}</pre></details>}</div>
-  <div className="hg-explain-section"><strong>02 · Security interpretation</strong><p>{a.interpretation||'This finding describes a static configuration condition, not observed exploitation.'}</p></div>
-  <div className="hg-explain-section"><strong>03 · Prerequisites and unknowns</strong>{unknowns.map((x,i)=><p key={i}>• {x}</p>)}</div>
-  {grants.length>0&&<div className="hg-explain-section"><strong>04 · Effective authorization grants ({grants.length})</strong>{grants.map(g=><details key={g.grant_id}><summary>{g.verb} · {g.resource} · {g.scope}</summary><pre>{JSON.stringify(g,null,2)}</pre></details>)}</div>}
-  <div className="hg-explain-section"><strong>Framework mapping · context, not exploit proof</strong>{(a.mitre_attack||[]).length===0&&(a.cis_kubernetes||[]).length===0&&<p>No framework mapping supplied for this assessment.</p>}{(a.mitre_attack||[]).map((m,i)=><p key={'m'+i}>MITRE ATT&amp;CK · {m.technique_id||m.id||'unverified'} · {m.name||m.technique||'Technique reference'} (detection context)</p>)}{(a.cis_kubernetes||[]).map((c,i)=><p key={'c'+i}>CIS upstream candidate · {c.control_id||c.topic||'unverified'} · exact v2.1.0 control applicability pending primary-source verification</p>)}</div>
- </article>
-}
-function TransitionExplanation({path}){const x=path.explainability||{};return <div className="hg-transition"><h3>Configuration fact</h3><p>{x.configuration_fact||'Supporting Kubernetes artifact relationships are derived from static input.'}</p><h3>Hypothesized consequence</h3><p>{x.hypothesis||path.possible_effect||path.description||'Conditional capability'}</p><h3>Required preconditions</h3>{(path.preconditions||[]).map((x,i)=><p key={i}>• {x}</p>)}<h3>Not verified</h3>{(x.unknowns||[]).map((u,i)=><p key={i}>• {u}</p>)}{path.credential_evidence&&<details><summary>ServiceAccount credential evidence</summary><pre>{JSON.stringify(path.credential_evidence,null,2)}</pre></details>}<p className="hg-caveat">This is a potential transition. K8sGuard has not observed an exploit.</p></div>}
-function Shape({node}){const [shape,fill,stroke]=KIND[kind(node)]||['square','#e9eef6','#60748e'];return <g><g fill={fill} stroke={stroke} strokeWidth="2">{shape==='circle'?<circle r="18"/>:shape==='diamond'?<rect x="-13" y="-13" width="26" height="26" rx="2" transform="rotate(45)"/>:shape==='hex'?<polygon points="-17,-10 0,-20 17,-10 17,10 0,20 -17,10"/>:<rect x="-17" y="-14" width="34" height="28" rx="5"/>}</g></g>}
-function analysisNodes(nodes,edges,paths,findings){
- const ids=new Set(nodes.map(n=>n.id)),adj=new Map(nodes.map(n=>[n.id,new Set()]));
- edges.forEach(e=>{if(ids.has(e.source)&&ids.has(e.target)){adj.get(e.source).add(e.target);adj.get(e.target).add(e.source)}});
- const rank=new Map(nodes.map(n=>[n.id,(CORE.test(ns(n))?-30:16)+(/ServiceAccount|Role|Binding|Pod|Secret|Issuer|NetworkPolicy/.test(kind(n))?12:0)+Math.min(adj.get(n.id).size,9)*3]));
- paths.forEach(p=>(p.nodes||[]).forEach(id=>{if(rank.has(id))rank.set(id,rank.get(id)+180)}));
- findings.forEach(f=>[f.resource,f.resource_id,f.node_id,...(f.nodes||[])].forEach(id=>{if(rank.has(id))rank.set(id,rank.get(id)+35)}));
- const ordered=[...nodes].sort((a,b)=>rank.get(b.id)-rank.get(a.id)||a.id.localeCompare(b.id));
- return {ordered,adj};
-}
-function expandConnected(seed,adj,ranked,cap){const out=new Set(),queue=[...(seed||[])];while(queue.length&&out.size<cap){let id=queue.shift();if(!adj.has(id)||out.has(id))continue;out.add(id);let next=[...adj.get(id)].sort((a,b)=>ranked.indexOf(a)-ranked.indexOf(b));queue.push(...next)}return out}
-// All layouts use fixed world-space distances. No fit-to-height compression is applied.
-function arrange(nodes,edges,mode){
- const ids=new Set(nodes.map(n=>n.id)),adj=new Map(nodes.map(n=>[n.id,new Set()]));
- edges.forEach(e=>{if(ids.has(e.source)&&ids.has(e.target)){adj.get(e.source).add(e.target);adj.get(e.target).add(e.source)}});
- const coords={};
- if(mode==='namespaces'){
-   const groups=Object.groupBy?Object.groupBy(nodes,ns):nodes.reduce((a,n)=>((a[ns(n)]??=[]).push(n),a),{});
-   Object.keys(groups).sort().forEach((g,i)=>{let members=groups[g].sort((a,b)=>kind(a).localeCompare(kind(b))||name(a).localeCompare(name(b)));const cols=Math.min(4,Math.max(1,Math.ceil(Math.sqrt(members.length))));members.forEach((n,j)=>coords[n.id]={x:i*840+100+(j%cols)*185,y:115+Math.floor(j/cols)*125})});
- }else if(mode==='attack'){
-   const degree=id=>adj.get(id)?.size||0;const seed=[...nodes].sort((a,b)=>degree(b.id)-degree(a.id)||a.id.localeCompare(b.id))[0]?.id;
-   const depth=new Map(),q=[];if(seed){depth.set(seed,0);q.push(seed)}
-   for(let j=0;j<q.length;j++){let v=q[j];for(const u of [...adj.get(v)].sort())if(!depth.has(u)){depth.set(u,depth.get(v)+1);q.push(u)}}
-   nodes.forEach(n=>{if(!depth.has(n.id))depth.set(n.id,Math.max(0,...depth.values())+1)});
-   const groups={};nodes.forEach(n=>{const d=depth.get(n.id);(groups[d]??=[]).push(n)});
-   Object.entries(groups).forEach(([layer,members])=>members.sort((a,b)=>kind(a).localeCompare(kind(b))||name(a).localeCompare(name(b))).forEach((n,i)=>coords[n.id]={x:110+Number(layer)*270,y:95+i*115}));
- }else{
-   const sorted=[...nodes].sort((a,b)=>(adj.get(b.id).size-adj.get(a.id).size)||a.id.localeCompare(b.id));
-   const seen=new Set(),components=[];sorted.forEach(n=>{if(seen.has(n.id))return;const q=[n.id],component=[];seen.add(n.id);for(let i=0;i<q.length;i++){const id=q[i];component.push(id);[...adj.get(id)].sort().forEach(v=>{if(!seen.has(v)){seen.add(v);q.push(v)}})}components.push(component)});
-   let left=0;components.forEach(c=>{const size=c.length,rings=Math.max(1,Math.ceil(Math.sqrt(size/7))),cols=Math.min(7,Math.max(1,size));c.forEach((id,i)=>{if(i===0){coords[id]={x:left+390,y:350};return}const ring=Math.floor(Math.sqrt((i-1)/7))+1;const inRing=c.slice(1,i+1).filter((_,j)=>Math.floor(Math.sqrt(j/7))+1===ring).length;const count=Math.min(size-1,Math.max(8,ring*10));const angle=(inRing-1)/count*Math.PI*2-Math.PI/2;coords[id]={x:left+390+ring*190*Math.cos(angle),y:350+ring*190*Math.sin(angle)}});left+=Math.max(900,rings*420+500)});
- }
- return coords;
-}
-export default function AttackGraph({nodes=[],edges=[],attackPaths=[],transitions=[],findings=[],assessments=[],permissionGrants=[],focusTarget=null,isSample=false}){
- const [mode,setMode]=useState('attack'),[namespace,setNamespace]=useState('all'),[resourceKind,setResourceKind]=useState('all'),[relationship,setRelationship]=useState('all'),[risk,setRisk]=useState('all'),[search,setSearch]=useState(''),[scope,setScope]=useState('focused'),[pathId,setPathId]=useState(''),[selection,setSelection]=useState(null),[hover,setHover]=useState(null),[tooltip,setTooltip]=useState(null),[camera,setCamera]=useState({x:0,y:0,k:1}),[positions,setPositions]=useState({}),[showLabels,setShowLabels]=useState(false);
- const inspector=useRef(null),host=useRef(null),drag=useRef(null),suppressClick=useRef(false),[size,setSize]=useState({w:960,h:660});
- useEffect(()=>{if(!host.current)return;const obs=new ResizeObserver(([entry])=>setSize({w:Math.max(320,entry.contentRect.width),h:660}));obs.observe(host.current);return()=>obs.disconnect()},[]);
- const paths=useMemo(()=>[...attackPaths,...transitions].filter(p=>Array.isArray(p.nodes)&&p.nodes.length),[attackPaths,transitions]);
- const {ordered,adj}=useMemo(()=>analysisNodes(nodes,edges,paths,findings),[nodes,edges,paths,findings]);
- const ranked=useMemo(()=>ordered.map(n=>n.id),[ordered]);
- const selectedPath=paths.find((p,i)=>String(p.id||i)===pathId);
- const allNamespaces=[...new Set(nodes.map(ns))].sort(),allKinds=[...new Set(nodes.map(kind))].sort(),allRelations=[...new Set(edges.map(rel))].sort();
- const filtered=useMemo(()=>nodes.filter(n=>{if(namespace!=='all'&&ns(n)!==namespace)return false;if(resourceKind!=='all'&&kind(n)!==resourceKind)return false;if(search&&!`${n.id} ${name(n)} ${kind(n)}`.toLowerCase().includes(search.toLowerCase()))return false;if(risk!=='all'){const matches=findings.filter(f=>JSON.stringify(f).includes(n.id));if(!matches.some(f=>String(f.severity||'').toLowerCase()===risk))return false}return true}),[nodes,namespace,resourceKind,search,risk,findings]);
- const allowed=useMemo(()=>new Set(filtered.map(n=>n.id)),[filtered]);
- const matchingEdges=useMemo(()=>edges.filter(e=>allowed.has(e.source)&&allowed.has(e.target)&&(relationship==='all'||rel(e)===relationship)),[edges,allowed,relationship]);
- const visibleIds=useMemo(()=>{if(scope==='all')return allowed;const eligible=new Set(filtered.map(n=>n.id));const seed=selectedPath?(selectedPath.nodes||[]).filter(id=>eligible.has(id)):ordered.filter(n=>eligible.has(n.id)).slice(0,1).map(n=>n.id);const filteredAdj=new Map(filtered.map(n=>[n.id,new Set()]));matchingEdges.forEach(e=>{filteredAdj.get(e.source).add(e.target);filteredAdj.get(e.target).add(e.source)});const prioritized=ranked.filter(id=>eligible.has(id));let ids=expandConnected(seed,filteredAdj,prioritized,mode==='attack'?18:26);if(!ids.size&&filtered.length)ids.add(filtered[0].id);return ids},[scope,filtered,matchingEdges,ranked,ordered,selectedPath,mode]);
- const viewNodes=useMemo(()=>filtered.filter(n=>visibleIds.has(n.id)),[filtered,visibleIds]);
- const viewEdges=useMemo(()=>matchingEdges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target)),[matchingEdges,visibleIds]);
- const computed=useMemo(()=>arrange(viewNodes,viewEdges,mode),[viewNodes,viewEdges,mode]);
- const coords=Object.fromEntries(viewNodes.map(n=>[n.id,positions[n.id]||computed[n.id]]));
- const bounding=useMemo(()=>{const a=Object.values(computed);if(!a.length)return {minX:0,maxX:600,minY:0,maxY:500};return {minX:Math.min(...a.map(p=>p.x))-80,maxX:Math.max(...a.map(p=>p.x))+110,minY:Math.min(...a.map(p=>p.y))-80,maxY:Math.max(...a.map(p=>p.y))+100}},[computed]);
- const reset=useCallback((fit=false)=>{const cx=(bounding.minX+bounding.maxX)/2,cy=(bounding.minY+bounding.maxY)/2;const k=fit?Math.max(.06,Math.min(1.2,(size.w-75)/(bounding.maxX-bounding.minX),(size.h-70)/(bounding.maxY-bounding.minY))):Math.min(1,viewNodes.length>35?.7:1);setCamera({x:size.w/2-cx*k,y:size.h/2-cy*k,k})},[bounding,size,viewNodes.length]);
- useEffect(()=>{setPositions({});if(!focusTarget)setSelection(null)},[mode,scope,namespace,resourceKind,relationship,risk,search,pathId,nodes,focusTarget]);
- useEffect(()=>{reset(false)},[reset]);
- const transform=p=>({x:camera.x+p.x*camera.k,y:camera.y+p.y*camera.k});
- function changeZoom(mult,origin={x:size.w/2,y:size.h/2}){setCamera(old=>{const k=Math.max(.08,Math.min(3.5,old.k*mult));return {k,x:origin.x-(origin.x-old.x)*k/old.k,y:origin.y-(origin.y-old.y)*k/old.k}})}
- function wheel(e){e.preventDefault();const box=host.current.getBoundingClientRect();changeZoom(e.deltaY<0?1.11:1/1.11,{x:e.clientX-box.left,y:e.clientY-box.top})}
- function start(e,id){if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);drag.current={id,sx:e.clientX,sy:e.clientY,camera,initial:id?coords[id]:null,moved:false}}
- function move(e){const d=drag.current;if(!d)return;const dx=e.clientX-d.sx,dy=e.clientY-d.sy;if(Math.abs(dx)+Math.abs(dy)>4)d.moved=true;if(d.id)setPositions(p=>({...p,[d.id]:{x:d.initial.x+dx/camera.k,y:d.initial.y+dy/camera.k}}));else setCamera({...d.camera,x:d.camera.x+dx,y:d.camera.y+dy})}
- function end(e){if(drag.current){if(drag.current.moved){suppressClick.current=true;e.preventDefault()}drag.current=null}}
- const hot=hover|| (selection?.type==='node'?selection.id:null),neighbors=new Set(hot?[hot]:[]);viewEdges.forEach(e=>{if(e.source===hot)neighbors.add(e.target);if(e.target===hot)neighbors.add(e.source)});
- const chosen=selection?.type==='node'?nodes.find(n=>n.id===selection.id):null,chosenEdge=selection?.type==='edge'?edges.find(e=>key(e)===selection.id):null;
- const associatedFindings=chosen?findings.filter(f=>sourceObjects(f).includes(chosen.id)):[];
- const activeFinding=associatedFindings.find(f=>f.id===focusTarget?.findingId);
- const selectedAssessments=assessments.filter(a=>(selection?.type==='node'&&(a.target_type==='node'&&a.target?.id===selection.id || (chosen?.assessment_ids||[]).includes(a.id)))||(selection?.type==='edge'&&chosenEdge&&(chosenEdge.assessment_ids||[]).includes(a.id)));
- const selectedGrants=permissionGrants.filter(p=>selectedAssessments.some(a=>(a.permission_grant_ids||[]).includes(p.grant_id)));
- useEffect(()=>{if(!focusTarget)return;const item=focusTarget.type==='edge'?edges.find(e=>e.source===focusTarget.source&&e.target===focusTarget.target):nodes.find(n=>n.id===focusTarget.id);if(!item)return;const id=focusTarget.type==='edge'?key(item):item.id;setSelection({type:focusTarget.type,id});setScope('all');setMode('topology');setNamespace('all');setResourceKind('all');setRelationship('all');setRisk('all');setSearch('');},[focusTarget,edges,nodes]);
+import GraphDiagram from './GraphDiagram.jsx';
+import {CoverageEvidence, Explanation, GrantEvidence, TransitionExplanation} from './GraphEvidence.jsx';
+import {
+  accessRelations, collected, edgeKey, groupLabel, groupOf, inventory, isWorkload, kind,
+  name, policyVisibility, relation, workloadNeighborhood,
+} from './clusterGraph.js';
+import './attack-graph.scss';
 
- useEffect(()=>{
-  if(!focusTarget)return;
-  const point=focusTarget.type==='edge'?(()=>{const edge=edges.find(e=>e.source===focusTarget.source&&e.target===focusTarget.target);const a=edge&&coords[edge.source],b=edge&&coords[edge.target];return a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2}:a||b})():coords[focusTarget.id];
-  if(point)setCamera({x:size.w/2-point.x,y:size.h/2-point.y,k:1});
- },[focusTarget?.nonce,scope,mode,size.w,size.h,viewNodes.length]);
- useEffect(()=>{
-  if(focusTarget?.findingId&&chosen?.id===focusTarget.id) inspector.current?.focus();
- },[focusTarget,chosen?.id]);
- const pathEdges=new Set((selectedPath?.nodes||[]).slice(1).map((id,i)=>`${selectedPath.nodes[i]}\u0000${id}`));
- const cross=viewEdges.filter(e=>{const a=nodes.find(n=>n.id===e.source),b=nodes.find(n=>n.id===e.target);return a&&b&&ns(a)!==ns(b)}).length;
- return <section className="hybrid-graph">
-  <div className="hg-toolbar"><div className="hg-title"><strong>Attack graph explorer</strong><span className="hg-source">{isSample?'SAMPLE FIXTURE · NOT LIVE':'CURRENT SCAN · NETWORKX ANALYSIS'}</span></div><div className="hg-modes" role="group" aria-label="Graph view">{[['attack','Attack Path'],['topology','Topology'],['namespaces','Namespaces']].map(([id,t])=><button key={id} className={mode===id?'active':''} onClick={()=>{setMode(id);setPathId('')}}>{t}</button>)}</div></div>
-  <div className="hg-filters"><input aria-label="Search resources" placeholder="Search resources…" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Namespace filter" value={namespace} onChange={e=>setNamespace(e.target.value)}><option value="all">All namespaces</option>{allNamespaces.map(x=><option key={x}>{x}</option>)}</select><select aria-label="Resource type filter" value={resourceKind} onChange={e=>setResourceKind(e.target.value)}><option value="all">All resource types</option>{allKinds.map(x=><option key={x}>{x}</option>)}</select><select aria-label="Relationship filter" value={relationship} onChange={e=>setRelationship(e.target.value)}><option value="all">All relationships</option>{allRelations.map(x=><option key={x}>{x}</option>)}</select><select aria-label="Risk filter" value={risk} onChange={e=>setRisk(e.target.value)}><option value="all">All severities</option>{['critical','high','medium','low'].map(x=><option key={x}>{x}</option>)}</select><button className="hg-clear" onClick={()=>{setNamespace('all');setResourceKind('all');setRelationship('all');setRisk('all');setSearch('')}}>Clear filters</button></div>
-  <div className="hg-bar"><label>Scope <select value={scope} onChange={e=>setScope(e.target.value)}><option value="focused">Focused neighborhood</option><option value="all">Entire filtered inventory</option></select></label><label>Candidate path <select value={pathId} onChange={e=>{setPathId(e.target.value);setSelection(null)}}><option value="">Automatic selection</option>{paths.map((p,i)=><option key={i} value={String(p.id||i)}>{cut(p.rule||p.description||`Path ${i+1}`,45)}</option>)}</select></label><label className="hg-check"><input type="checkbox" checked={showLabels} onChange={e=>setShowLabels(e.target.checked)}/> Edge labels</label><span className="hg-helper">Drag background to pan · Scroll to zoom</span></div>
-  <div className="hg-body"><div className="hg-canvas" ref={host} onWheel={wheel} onPointerMove={move} onPointerUp={end} onPointerCancel={end}><div className="hg-stats"><span>{viewNodes.length} of {nodes.length} nodes</span><span>{viewEdges.length} edges</span><span>{cross} cross-namespace</span></div><div className="hg-zoom"><button title="Zoom in" onClick={()=>changeZoom(1.3)}>+</button><button title="Zoom out" onClick={()=>changeZoom(1/1.3)}>−</button><button title="Fit graph" onClick={()=>reset(true)}>Fit</button><button title="Readable scale" onClick={()=>reset(false)}>1:1</button></div>
-   <svg viewBox={`0 0 ${size.w} ${size.h}`} role="img" aria-label="Interactive graph showing Kubernetes security relationships" onPointerDown={e=>start(e,null)}><defs>{Object.entries(COLORS).map(([id,color])=><marker key={id} id={`hg-arrow-${id}`} markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4.5 0 9" fill="none" stroke={color} strokeWidth="1.4"/></marker>)}<marker id="hg-arrow-risk" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4.5 0 9" fill="none" stroke="#bd2547" strokeWidth="1.4"/></marker><marker id="hg-arrow-review" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 8 4.5 0 9" fill="none" stroke="#b7781b" strokeWidth="1.4"/></marker></defs><g transform={`translate(${camera.x} ${camera.y}) scale(${camera.k})`}>
-   {mode==='namespaces'&&[...new Set(viewNodes.map(ns))].map(group=>{const members=viewNodes.filter(n=>ns(n)===group).map(n=>coords[n.id]);const minX=Math.min(...members.map(p=>p.x))-60,maxX=Math.max(...members.map(p=>p.x))+60,minY=Math.min(...members.map(p=>p.y))-55,maxY=Math.max(...members.map(p=>p.y))+60;return <g key={group}><rect x={minX} y={minY} width={maxX-minX} height={maxY-minY} rx="22" className="hg-namespace-box"/><text x={minX+14} y={minY+23} className="hg-ns-label">{group}</text></g>})}
-   {viewEdges.map((e,i)=>{const a=coords[e.source],b=coords[e.target];if(!a||!b)return null;const style=relationClass(e);const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy)||1;const ax=a.x+dx/dist*22,ay=a.y+dy/dist*22,bx=b.x-dx/dist*27,by=b.y-dy/dist*27;const crossNs=ns(nodes.find(n=>n.id===e.source))!==ns(nodes.find(n=>n.id===e.target));const color=e.security_state==='risk'?'#bd2547':e.security_state==='review'?'#b7781b':crossNs?COLORS.cross:COLORS[style];const faded=hot&&e.source!==hot&&e.target!==hot;const highlighted=pathEdges.has(`${e.source}\u0000${e.target}`);return <g key={i} className="hg-edge" opacity={faded?.09:1} onClick={ev=>{ev.stopPropagation();setSelection({type:'edge',id:key(e)})}}><path d={`M${ax} ${ay} L${bx} ${by}`} fill="none" stroke={highlighted?'#a51c45':color} strokeWidth={highlighted?3.5:2} strokeDasharray={crossNs?'7 5':undefined} markerEnd={`url(#hg-arrow-${e.security_state==='risk'?'risk':e.security_state==='review'?'review':crossNs?'cross':style})`}/><path d={`M${ax} ${ay} L${bx} ${by}`} stroke="transparent" strokeWidth="20" fill="none"/>{showLabels&&<text x={(ax+bx)/2} y={(ay+by)/2-10} textAnchor="middle" className="hg-edge-label">{cut(rel(e).replaceAll('_',' '),22)}</text>}</g>})}
-   {viewNodes.map(n=>{const p=coords[n.id],dim=hot&&!neighbors.has(n.id);return <g key={n.id} transform={`translate(${p.x} ${p.y})`} className="hg-node" opacity={dim?.13:1} onPointerDown={e=>{e.stopPropagation();start(e,n.id)}} onClick={e=>{e.stopPropagation();if(suppressClick.current){suppressClick.current=false;return}setSelection({type:'node',id:n.id})}} onPointerEnter={e=>{setHover(n.id);setTooltip({id:n.id})}} onPointerLeave={()=>{setHover(null);setTooltip(null)}}><circle r="30" fill="transparent"/>{selection?.id===n.id&&<circle r="27" className="hg-selected"/>}{n.security_state==='risk'&&<circle r="24" fill="none" stroke="#bd2547" strokeWidth="2.3" strokeDasharray="4 3"/>}<Shape node={n}/><text className="hg-node-text" x="0" y="40" textAnchor="middle">{cut(name(n),22)}</text><title>{n.id}</title></g>})}
-   </g></svg>
-   {tooltip&&coords[tooltip.id]&&<div className="hg-tooltip" style={{left:Math.min(size.w-220,Math.max(12,transform(coords[tooltip.id]).x+18)),top:Math.min(size.h-90,Math.max(48,transform(coords[tooltip.id]).y-42))}}><strong>{name(nodes.find(n=>n.id===tooltip.id))}</strong><span>{kind(nodes.find(n=>n.id===tooltip.id))} · {ns(nodes.find(n=>n.id===tooltip.id))}</span><small>{viewEdges.filter(e=>e.source===tooltip.id||e.target===tooltip.id).length} visible relationships · click for evidence</small></div>}
-   {viewNodes.length===0&&<div className="hg-empty">No matching resources. Clear the filters to restore the graph.</div>}
-   <div className="hg-legend"><b>Graph legend</b><div><i className="hg-sw" style={{background:COLORS.rbac}}/> RBAC grants</div><div><i className="hg-sw" style={{background:COLORS.normal}}/> Resource binding</div><div><i className="hg-sw" style={{background:COLORS.flow}}/> Network / production</div><div><i className="hg-sw hg-dashed"/> Cross-namespace</div><div><i className="hg-sw" style={{background:"#bd2547"}}/> Rule-supported risk</div><div><i className="hg-sw" style={{background:"#b7781b"}}/> Review required</div></div>
-  </div><aside className="hg-inspector" ref={inspector} tabIndex={-1} aria-label="Graph evidence inspector"><header><strong>Evidence inspector</strong><small>MODULE A</small></header>{chosen?<><h2>{name(chosen)}</h2><div className="hg-pill">{kind(chosen)} · {ns(chosen)}</div><code>{chosen.id}</code>{activeFinding&&<div className="hg-evidence" data-current-finding="true"><b>{activeFinding.rule}</b><small>{activeFinding.severity} · {activeFinding.description}</small></div>}<h3>Relationships</h3>{edges.filter(e=>e.source===chosen.id||e.target===chosen.id).slice(0,40).map((e,i)=><div className="hg-evidence" key={i}><b>{rel(e).replaceAll('_',' ')}</b><small>{e.source===chosen.id?e.target:e.source}</small></div>)}<h3>Graph assessments ({selectedAssessments.length})</h3>{selectedAssessments.length?selectedAssessments.map(a=><Explanation key={a.id} assessment={a} grants={permissionGrants.filter(g=>(a.permission_grant_ids||[]).includes(g.grant_id))}/>):<p>No assessment attached to this resource. Unassessed does not mean secure.</p>}<h3>Associated findings</h3>{associatedFindings.filter(f=>f!==activeFinding).map((f,i)=><div className="hg-evidence" key={i}><b>{f.rule||f.id}</b><small>{f.severity||'Unclassified'} · {f.description}</small></div>)}<details><summary>Raw resource metadata</summary><pre>{JSON.stringify(chosen,null,2)}</pre></details></>:chosenEdge?<><h2>{rel(chosenEdge).replaceAll('_',' ')}</h2><p>Source</p><code>{chosenEdge.source}</code><p>Target</p><code>{chosenEdge.target}</code><div className="hg-pill">{chosenEdge.security_state==='risk'?'Rule-supported risk':chosenEdge.security_state==='review'?'Review needed':'Not assessed as safe'}</div><h3>Security assessments ({selectedAssessments.length})</h3>{selectedAssessments.length?selectedAssessments.map(a=><Explanation key={a.id} assessment={a} grants={permissionGrants.filter(g=>(a.permission_grant_ids||[]).includes(g.grant_id))}/>):<p>No rule-supported risk assessment for this relationship. Unassessed does not mean secure.</p>}<details><summary>Raw relationship evidence</summary><pre>{JSON.stringify(chosenEdge,null,2)}</pre></details></>:selectedPath?<><h2>{selectedPath.rule||'Candidate attack path'}</h2><p>{selectedPath.description}</p><TransitionExplanation path={selectedPath}/>{selectedPath.nodes.map((id,i)=><button type="button" className="hg-evidence hg-link-node" key={i} onClick={()=>setSelection({type:'node',id})}>{i+1}. {id} ↗</button>)}</>:<div className="hg-inspector-empty"><b>Select a resource or edge</b><p>Hover to highlight immediate relationships. Click to inspect Kubernetes identity and static-analysis evidence.</p><p>Candidate paths are potential capabilities, not observed exploits.</p></div>}</aside></div>
-  <footer className="hg-foot">{isSample?'Sample fixture — not a live security finding.':'Displaying resources from latest scan.'} Focused view is a visualization subset; full inventory and all scanner findings remain available.</footer>
- </section>
+const LAYERS = [
+  ['topology', 'Topology'], ['access', 'Access'], ['network', 'Network'],
+  ['operators', 'Operator references'], ['findings', 'Findings'], ['coverage', 'Coverage'],
+];
+const LAYER_PROMPTS = {
+  topology: 'Expand a namespace or the cluster-scoped group to inspect its resources and relationships.',
+  access: 'Select a workload, service account, binding or role to inspect its grants.',
+  operators: 'Select an object to inspect its Operator references, including unresolved targets.',
+  findings: 'Select a resource or relationship to inspect its findings and supporting evidence.',
+};
+const PAGE_SIZE = 12;
+const words = value => value.replaceAll('_', ' ');
+
+function GroupButton({id, nodes, onOpen}) {
+  const counts = new Map();
+  for (const node of nodes) counts.set(kind(node), (counts.get(kind(node)) || 0) + 1);
+  const types = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return <button type="button" className="hg-group" data-group={id} onClick={() => onOpen(id)}
+    aria-label={`Expand ${id === 'cluster' ? 'cluster-scoped resources' : 'namespace ' + groupLabel(id)}`}>
+    <span className="hg-group-title"><strong>{groupLabel(id)}</strong><span aria-hidden="true">↗</span></span>
+    <span className="hg-group-count">{nodes.length} {nodes.length === 1 ? 'object' : 'objects'}</span>
+    <span className="hg-group-types">{types.slice(0, 3).map(([type, count]) => `${count} ${type}`).join(' · ')}
+      {types.length > 3 && ` · +${types.length - 3} types`}
+    </span>
+  </button>;
+}
+
+function matchingRules(rules, grant) {
+  return rules.filter(rule =>
+    rule.subject === grant.subject && rule.binding === grant.binding && rule.role === grant.role &&
+    rule.scope === grant.scope && rule.apiGroups?.includes(grant.api_group) &&
+    rule.resources?.includes(grant.resource) && rule.verbs?.includes(grant.verb) &&
+    JSON.stringify(rule.resourceNames || []) === JSON.stringify(grant.resource_names || []));
+}
+
+function PageControls({page, count, onChange}) {
+  return count > PAGE_SIZE && <div className="hg-pages" aria-label="Resource pages">
+    <span>{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, count)} of {count} objects</span>
+    <button type="button" disabled={page === 0} onClick={() => onChange(page - 1)}>Previous</button>
+    <button type="button" disabled={(page + 1) * PAGE_SIZE >= count} onClick={() => onChange(page + 1)}>Next</button>
+  </div>;
+}
+
+export default function AttackGraph({scan, focusTarget, isSample}) {
+  const {
+    nodes, edges, coverage, findings = [], permission_grants: grants = [], effective_permissions: rules = [],
+    graph_assessments: assessments = [], operator_references: references = [], network_policies: policies = [],
+    attack_paths: paths = [], attack_transitions: transitions = [],
+  } = scan;
+  const [layer, setLayer] = useState('topology');
+  const [group, setGroup] = useState(null);
+  const [workload, setWorkload] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [pathIndex, setPathIndex] = useState('');
+  const heading = useRef(null);
+  const inspector = useRef(null);
+  const inventoryFocus = useRef(false);
+  const focusPending = useRef(false);
+
+  const groups = useMemo(() => inventory(nodes, isSample), [nodes, isSample]);
+  const visibleCount = [...groups.values()].reduce((count, members) => count + members.length, 0);
+  const nodeIndex = useMemo(() => new Map(nodes.map(node => [node.id, node])), [nodes]);
+  const {connections, outgoing, incoming, edgeIndex} = useMemo(() => {
+    const network = policies.flatMap(policy => (policy.selected_pods || []).map(pod => ({
+      source: policy.resource, target: pod, relation: 'selects_pod', policy,
+    })));
+    const connections = [...edges, ...network].filter(edge =>
+      edge.source.split('/').length === 3 && edge.target.split('/').length === 3);
+    const outgoing = new Map(), incoming = new Map();
+    for (const edge of connections) {
+      if (!outgoing.has(edge.source)) outgoing.set(edge.source, []);
+      if (!incoming.has(edge.target)) incoming.set(edge.target, []);
+      outgoing.get(edge.source).push(edge);
+      incoming.get(edge.target).push(edge);
+    }
+    return {connections, outgoing, incoming, edgeIndex: new Map(connections.map(edge => [edgeKey(edge), edge]))};
+  }, [edges, policies]);
+
+  const findingNodes = useMemo(() => new Set(findings.flatMap(sourceObjects)), [findings]);
+  const nearby = useMemo(() => workload ? workloadNeighborhood(workload, outgoing, incoming) : null,
+    [workload, outgoing, incoming]);
+  const chosen = selection?.type === 'node' ? nodeIndex.get(selection.id) : null;
+  const chosenEdge = selection?.type === 'edge' ? edgeIndex.get(selection.id) : null;
+  const related = chosen ? [...(outgoing.get(chosen.id) || []), ...(incoming.get(chosen.id) || [])] : [];
+  const subjects = new Set(chosen && isWorkload(chosen) ? (outgoing.get(chosen.id) || [])
+    .filter(edge => relation(edge) === 'uses_service_account').map(edge => edge.target) : []);
+  const selectedGrants = chosen ? grants.filter(grant =>
+    [grant.subject, grant.binding, grant.role].includes(chosen.id) || subjects.has(grant.subject))
+    : chosenEdge ? grants.filter(grant =>
+      (grant.binding === chosenEdge.source && grant.role === chosenEdge.target) ||
+      (grant.subject === chosenEdge.source && grant.binding === chosenEdge.target)) : [];
+  const selectedFindings = chosen ? findings.filter(finding => sourceObjects(finding).includes(chosen.id)) : [];
+  const selectedAssessments = assessments.filter(assessment =>
+    (chosen || chosenEdge)?.assessment_ids?.includes(assessment.id));
+  const activeFinding = selectedFindings.find(finding => finding.id === focusTarget?.findingId);
+  const referencesForNode = chosen ? references.filter(ref => ref.source === chosen.id || ref.target === chosen.id) : [];
+  const selectedPolicies = chosen ? policies.filter(policy => policy.resource === chosen.id ||
+    policy.selected_pods?.includes(chosen.id)) : chosenEdge?.policy ? [chosenEdge.policy] : [];
+  const candidatePaths = [...paths, ...transitions].filter(path => path.nodes?.length);
+  const selectedPath = candidatePaths[pathIndex === '' ? -1 : Number(pathIndex)];
+
+  const query = search.trim().toLowerCase();
+  const groupNodes = groups.get(group) || [];
+  const searchResult = query ? [...groups.values()].flat().filter(node => `${node.id} ${name(node)}`.toLowerCase().includes(query)) : null;
+  const detailNodes = nearby ? [...nearby].map(id => nodeIndex.get(id)).filter(Boolean) : searchResult || groupNodes;
+  function inLayer(edge) {
+    return layer === 'access' ? accessRelations.has(relation(edge)) :
+      layer === 'network' ? relation(edge) === 'selects_pod' :
+        layer === 'operators' ? relation(edge) === 'operator_reference' :
+          layer === 'findings' ? edge.assessment_ids?.length :
+            relation(edge) !== 'selects_pod';
+  }
+
+  const diagramNodes = new Map(detailNodes.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(node => [node.id, node]));
+  const anchors = chosenEdge ? [chosenEdge.source, chosenEdge.target]
+    : chosen ? [chosen.id, ...related.filter(inLayer).map(edge => edge.source === chosen.id ? edge.target : edge.source)] : [];
+  for (const id of (query ? [] : anchors).filter(id => !diagramNodes.has(id)).slice(0, 4)) {
+    if (nodeIndex.has(id)) diagramNodes.set(id, nodeIndex.get(id));
+  }
+  const visibleEdges = connections.filter(edge => diagramNodes.has(edge.source) && diagramNodes.has(edge.target) && inLayer(edge));
+
+  function openGroup(id) {
+    inventoryFocus.current = true;
+    setGroup(id);
+    setWorkload(null);
+    setSearch('');
+    setPage(0);
+    setSelection(null);
+  }
+
+  function openNode(node, reveal = false) {
+    setSelection({type: 'node', id: node.id});
+    if (!reveal) return;
+    const targetGroup = groupOf(node);
+    const members = nearby?.has(node.id) ? detailNodes : groups.get(targetGroup) || [];
+    if (!nearby?.has(node.id)) {
+      setWorkload(null);
+      setGroup(targetGroup);
+    }
+    setSearch('');
+    setPage(Math.floor(Math.max(0, members.findIndex(member => member.id === node.id)) / PAGE_SIZE));
+  }
+
+  function objectLink(id) {
+    const node = nodeIndex.get(id);
+    return node ? <button type="button" className="hg-link-node" onClick={() => openNode(node, true)}>{id}</button> : <code>{id}</code>;
+  }
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    const edge = focusTarget.type === 'edge'
+      ? edges.find(edge => edge.source === focusTarget.source && edge.target === focusTarget.target) : null;
+    const node = nodeIndex.get(edge?.source || focusTarget.id);
+    if (!node) return;
+    const targetGroup = groupOf(node);
+    const members = groups.get(targetGroup) || [];
+    setGroup(targetGroup);
+    setWorkload(null);
+    setSearch('');
+    setPage(Math.floor(Math.max(0, members.findIndex(member => member.id === node.id)) / PAGE_SIZE));
+    setSelection(edge ? {type: 'edge', id: edgeKey(edge)} : {type: 'node', id: node.id});
+    setLayer('findings');
+    focusPending.current = true;
+  }, [focusTarget, nodeIndex, groups, edges]);
+
+  useEffect(() => {
+    if (focusPending.current && selection && layer === 'findings') {
+      inspector.current?.focus();
+      focusPending.current = false;
+    }
+  }, [selection, layer]);
+
+  useEffect(() => {
+    if (inventoryFocus.current) {
+      heading.current?.focus();
+      inventoryFocus.current = false;
+    }
+  }, [group, workload, query]);
+
+  function changeLayer(value) {
+    setLayer(value);
+    if (inspector.current) inspector.current.scrollTop = 0;
+  }
+
+  function expandWorkload() {
+    setGroup(groupOf(chosen));
+    setWorkload(chosen.id);
+    setSearch('');
+    setPage(0);
+  }
+
+  return <Tabs.Root className="hybrid-graph" value={layer} onValueChange={changeLayer}>
+    <header className="hg-toolbar">
+      <Tabs.List className="hg-modes" aria-label="Graph layers">
+        {LAYERS.map(([id, label]) => <Tabs.Trigger key={id} value={id}>{label}</Tabs.Trigger>)}
+      </Tabs.List>
+      <label className="hg-search"><span>Find an object</span>
+        <input type="search" value={search} placeholder="Name, kind or ID" onChange={event => {
+          setSearch(event.target.value);
+          setWorkload(null);
+          setPage(0);
+        }}/>
+      </label>
+    </header>
+    <Tabs.Content value={layer} className="hg-body">
+      <section className="hg-main" aria-label="Kubernetes graph inventory">
+        {group || query ? <>
+          <div className="hg-breadcrumb">
+            <button type="button" onClick={() => openGroup(null)}>Inventory overview</button>
+            {group && <> / <button type="button" onClick={() => openGroup(group)}>{groupLabel(group)}</button></>}
+            {workload && <span> / {name(nodeIndex.get(workload))}</span>}
+          </div>
+          <div className="hg-detail-heading">
+            <h2 ref={heading} tabIndex={-1}>{query ? 'Search results' : workload ? `${name(nodeIndex.get(workload))} relationships` : groupLabel(group)}</h2>
+            <span>{detailNodes.length} {workload ? 'graph nodes' : detailNodes.length === 1 ? 'object' : 'objects'}</span>
+          </div>
+          {diagramNodes.size ? <GraphDiagram key={JSON.stringify([group, workload, page, query])}
+            nodes={[...diagramNodes.values()]} edges={visibleEdges} layer={layer} selection={selection}
+            findingNodes={findingNodes} isSample={isSample}
+            onNode={openNode} onEdge={edge => setSelection({type: 'edge', id: edgeKey(edge)})}/>
+            : <p className="hg-empty">{query ? 'No visible objects match this search.' : 'This group has no visible objects.'}</p>}
+          <PageControls page={page} count={detailNodes.length} onChange={setPage}/>
+        </> : <div className="hg-inventory">
+          <div className="hg-detail-heading">
+            <h2 ref={heading} tabIndex={-1}>Visible inventory</h2>
+            <span>{visibleCount} {visibleCount === 1 ? 'object' : 'objects'}</span>
+          </div>
+          <div className="hg-cluster-group"><GroupButton id="cluster" nodes={groups.get('cluster')} onOpen={openGroup}/></div>
+          <div className="hg-namespace-heading"><h3>Namespaces</h3><span>{groups.size - 1}</span></div>
+          {groups.size > 1 ? <div className="hg-namespace-grid">
+            {[...groups].filter(([id]) => id !== 'cluster').map(([id, members]) =>
+              <GroupButton key={id} id={id} nodes={members} onOpen={openGroup}/>)}
+          </div> : <p>No namespaces are visible in this scan.</p>}
+        </div>}
+      </section>
+
+      <aside className="hg-inspector" ref={inspector} tabIndex={-1} aria-label="Graph evidence inspector">
+        <header><strong>Evidence inspector</strong></header>
+        {chosen && <div className="hg-selection">
+          <h2>{name(chosen)}</h2>
+          <span className="hg-pill">{kind(chosen)} · {groupLabel(groupOf(chosen))}</span>
+          <code className="hg-object-id">{chosen.id}</code>
+          {!collected(chosen, isSample) && <p>Reference only. This object was outside the collected inventory.</p>}
+        </div>}
+        {chosenEdge && <div className="hg-selection">
+          <h2>{words(relation(chosenEdge))}</h2>
+          <div className="hg-link-stack"><b>Source</b>{objectLink(chosenEdge.source)}
+            <b>Target</b>{objectLink(chosenEdge.target)}</div>
+        </div>}
+        {layer === 'coverage' ? <CoverageEvidence coverage={coverage} warnings={scan.collection_errors} selectedKind={chosen && kind(chosen)}/> : <>
+          {!chosen && !chosenEdge && LAYER_PROMPTS[layer] && <p className="hg-prompt">{LAYER_PROMPTS[layer]}</p>}
+          {layer === 'topology' && <>
+            {!chosen && !chosenEdge && <button type="button" className="hg-coverage-link" onClick={() => changeLayer('coverage')}>
+              {scan.collection_partial ? 'Partial scan · Inspect coverage' : 'Inspect scan coverage'}
+            </button>}
+            {chosen && isWorkload(chosen) && <button type="button" className="hg-action"
+              aria-pressed={workload === chosen.id} onClick={expandWorkload}>Expand workload</button>}
+            {chosen && !!related.length && <><h3>Relationships</h3><div className="hg-link-stack">
+              {related.map(edge => <div key={edgeKey(edge)}><small>{words(relation(edge))}</small>
+                {objectLink(edge.source === chosen.id ? edge.target : edge.source)}</div>)}
+            </div></>}
+            {(chosen || chosenEdge) && <details className="hg-raw"><summary>{chosen ? 'Resource identity metadata' : 'Collected relationship evidence'}</summary>
+              <pre>{JSON.stringify(chosen || chosenEdge, null, 2)}</pre>
+            </details>}
+          </>}
+          {layer === 'access' && (chosen || chosenEdge) && <>
+            {!!subjects.size && <div className="hg-link-stack"><h3>Workload service account</h3>{[...subjects].map(id =>
+              <React.Fragment key={id}>{objectLink(id)}</React.Fragment>)}</div>}
+            <h3>Authorization grants{selectedGrants.length ? ` (${selectedGrants.length})` : ''}</h3>
+            {selectedGrants.length ? selectedGrants.map(grant => <GrantEvidence key={grant.grant_id} grant={grant}
+              rules={matchingRules(rules, grant)} objectLink={objectLink}/>) : <p>No grants for this selection in the scan evidence.</p>}
+          </>}
+          {layer === 'network' && <>
+            <p className="hg-coverage-note">{policyVisibility(coverage)}</p>
+            {!!selectedPolicies.length && <h3>NetworkPolicy evidence</h3>}
+            {selectedPolicies.map(policy => <details key={policy.resource} className="hg-raw">
+              <summary>{policy.resource}</summary><pre>{JSON.stringify(policy, null, 2)}</pre>
+            </details>)}
+          </>}
+          {layer === 'operators' && <>
+            {chosen && (referencesForNode.length ? referencesForNode.map((ref, index) => <details className="hg-raw" key={index}>
+              <summary>{ref.kind} {ref.name} · {ref.status}</summary><pre>{JSON.stringify(ref, null, 2)}</pre>
+              {ref.target && objectLink(ref.target)}
+            </details>) : <p>No Operator references in the scan evidence for this object.</p>)}
+            {chosenEdge && <details className="hg-raw"><summary>Collected reference evidence</summary><pre>{JSON.stringify(chosenEdge, null, 2)}</pre></details>}
+          </>}
+          {layer === 'findings' && <>
+            {activeFinding && <div className="hg-evidence" data-current-finding="true">
+              <b>{activeFinding.rule}</b><small>{activeFinding.severity} · {activeFinding.description}</small>
+              <details><summary>Collected finding evidence</summary><pre>{JSON.stringify(activeFinding.evidence, null, 2)}</pre></details>
+            </div>}
+            {selectedFindings.filter(finding => finding !== activeFinding).map(finding => <details className="hg-raw" key={finding.id}>
+              <summary>{finding.rule} · {finding.severity}</summary><p>{finding.description}</p>
+              <pre>{JSON.stringify(finding.evidence, null, 2)}</pre>
+            </details>)}
+            {selectedAssessments.map(assessment => <Explanation key={assessment.id} assessment={assessment}
+              grants={grants.filter(grant => assessment.permission_grant_ids?.includes(grant.grant_id))}/>)}
+            {!!candidatePaths.length && <label className="hg-path-select">Candidate path
+              <select value={pathIndex} onChange={event => setPathIndex(event.target.value)}>
+                <option value="">Select a path</option>
+                {candidatePaths.map((path, index) => <option key={index} value={index}>{path.rule || path.description}</option>)}
+              </select>
+            </label>}
+            {selectedPath && <><TransitionExplanation path={selectedPath}/>
+              <div className="hg-link-stack">{selectedPath.nodes.map((id, index) =>
+                <React.Fragment key={index}>{objectLink(id)}</React.Fragment>)}</div>
+            </>}
+          </>}
+        </>}
+      </aside>
+    </Tabs.Content>
+  </Tabs.Root>;
 }
