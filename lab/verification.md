@@ -1,5 +1,44 @@
 # K8sGuard verification — 2026-12-05
 
+## Cluster graph in Firefox
+
+Open **Attack graph** to see the collected inventory grouped by namespace,
+with a separate cluster-scoped group. Expand a namespace or find a resource
+by name, kind, or stable ID. Select a workload and choose **Expand workload**
+to follow its relationships. Switch to **Access** to inspect a grant, its
+binding and role. Switch to **Coverage** to review per-resource-type
+visibility with the same selection. The graph labels relationship targets
+that were only referenced in the snapshot.
+
+| Evidence | Check |
+| --- | --- |
+| [Visible inventory](../docs/screenshots/cluster-graph/overview.png) | The standard kind scan groups 257 objects. Cluster-scoped resources can be expanded and paged. |
+| [Source inspector](../docs/screenshots/cluster-graph/source-inspector.png) | The offline `data-service` Deployment leads to its service account, RoleBinding, and the Role rule granting Secret reads. Coverage describes the submitted manifests. |
+| [Partial scan](../docs/screenshots/cluster-graph/partial-scan.png) | The Pod-only scan still shows `Pod/k8sguard-m0/echo`. The NetworkPolicy list is denied, so the scan cannot determine the full set of policies that select echo. |
+
+From the repository root, build the frontend and start the preview on
+port 5174 and geckodriver on port 4445 in separate terminals:
+
+```bash
+npm --prefix k8sguard_initial/frontend ci --no-audit --no-fund
+npm --prefix k8sguard_initial/frontend test
+npm --prefix k8sguard_initial/frontend run build
+(cd k8sguard_initial/frontend && npm exec -- vite preview --host 127.0.0.1 --port 5174 --strictPort)
+geckodriver --host 127.0.0.1 --port 4445
+```
+
+With the backend Python environment active and the disposable kind lab
+running, run the verifier from the repository root. It starts the API
+on port 8000 and uses the same two read-only identities as the scan coverage
+verifier. It also checks that the finding-to-graph shortcut focuses its
+source object in the inspector.
+
+```bash
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+python -u k8sguard_initial/evaluation/verify_cluster_graph.py --screenshots "$(mktemp -d)"
+```
+
 ## Scan coverage in the disposable kind lab
 
 The standard scanner is expected to read all 13 built-in resource types,
