@@ -44,3 +44,25 @@ For example, a visible `securityContext.privileged: true` is useful
 static evidence for review. It establishes the requested container
 configuration. Effective admission policy and compliance remain
 unassessed. [Kubernetes 1.34 Pod Security Standards](https://v1-34.docs.kubernetes.io/docs/concepts/security/pod-security-standards/)
+
+## Firefox verification
+
+| Case | Evidence |
+| --- | --- |
+| Supported ATT&CK association | [T1609 reference](screenshots/framework-mapping/attack-reference.png) shows the explicit execution grant, the potential behavior label, and its source and limits. |
+| Local CIS indicator | [Privileged container indicator](screenshots/framework-mapping/cis-local-indicator.png) shows the relevant T1611 condition, the local CIS indicator, and the edition and unassessed status. |
+| Actionable finding without a mapping | [RBAC impersonation finding](screenshots/framework-mapping/finding-without-mapping.png) retains critical severity and binding evidence with an empty framework reference list. |
+
+Build the frontend and start its preview and geckodriver using the
+[graph verification commands](../lab/verification.md#cluster-graph-in-firefox).
+Run the verifier from the repository root with the backend environment
+active:
+
+```bash
+PYTHONPATH=k8sguard_initial/backend python -u \
+  k8sguard_initial/evaluation/verify_framework_mappings.py --screenshots "$(mktemp -d)"
+```
+
+The verifier uploads a synthetic manifest to the loopback API. The lab
+version establishes which CIS edition is relevant for review. The Firefox
+cases exercise static configuration only.
