@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 from datetime import datetime
 
+import pytest
 from fastapi.testclient import TestClient
 from kubernetes import client as kube_client, config
 from kubernetes.client.exceptions import ApiException
@@ -113,3 +114,40 @@ def test_live_requires_explicit_context(monkeypatch):
     monkeypatch.delenv('K8SGUARD_CONTEXT', raising=False)
     response = client.post('/api/scans/live', headers={'X-Local-Scan-Token': 'test-token'})
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize('role_status', ['denied', 'incomplete'])
+def test_role_coverage_and_observed_evidence_are_independent(monkeypatch, role_status):
+    binding = {
+        'metadata': {'namespace': 'demo', 'name': 'binding'},
+        'roleRef': {'apiGroup': 'rbac.authorization.k8s.io', 'kind': 'Role', 'name': 'unknown'},
+        'subjects': [{'kind': 'ServiceAccount', 'namespace': 'demo', 'name': 'scanner'}],
+    }
+    role_list = ApiException(status=403) if role_status == 'denied' else {
+        'metadata': {'continue': 'another-page'}, 'items': [{
+            'metadata': {'namespace': 'demo', 'name': 'unknown'},
+            'rules': [{'apiGroups': [''], 'resources': ['secrets'], 'verbs': ['get']}],
+        }],
+    }
+    stub_lists(monkeypatch, {
+        'list_service_account_for_all_namespaces': {'items': [{'metadata': {'namespace': 'demo', 'name': 'scanner'}}]},
+        'list_role_binding_for_all_namespaces': {'items': [binding]},
+        'list_role_for_all_namespaces': role_list,
+    }, {'items': []})
+    response = live_scan(monkeypatch)
+    assert response.status_code == 200
+    result = response.json()
+    role = next(row for row in result['coverage']['resource_types'] if row['resource'] == 'roles')
+    assert role['status'] == role_status
+    findings = [finding for finding in result['findings'] if finding['rule'] == 'EFFECTIVE_SECRET_READ']
+    edge = next(edge for edge in result['edges'] if edge['relation'] == 'grants_role')
+    if role_status == 'denied':
+        assert any(item['reference'] == 'Role/demo/unknown' for item in result['unresolved_references'])
+        assert findings == []
+        assert edge['security_state'] == 'unassessed'
+        assert 'highest_severity' not in edge
+    else:
+        assert len(findings) == 1
+        assert findings[0]['explanation']['confidence'] == 'configuration_evidence'
+        assert edge['security_state'] == 'risk'
+        assert edge['highest_severity'] == 'high'

@@ -2,11 +2,12 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {sourceObjects} from './ScanFindings.jsx';
 import GraphDiagram from './GraphDiagram.jsx';
-import {CoverageEvidence, Explanation, GrantEvidence, TransitionExplanation} from './GraphEvidence.jsx';
+import {CoverageEvidence, Explanation, FindingCoverage, FindingExplanation, GrantEvidence, TransitionExplanation} from './GraphEvidence.jsx';
 import {
   accessRelations, collected, edgeKey, groupLabel, groupOf, inventory, isWorkload, kind,
   name, policyVisibility, relation, workloadNeighborhood,
 } from './clusterGraph.js';
+import {isRbacInput} from './findingPresentation.js';
 import './attack-graph.scss';
 
 const LAYERS = [
@@ -89,7 +90,7 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
     return {connections, outgoing, incoming, edgeIndex: new Map(connections.map(edge => [edgeKey(edge), edge]))};
   }, [edges, policies]);
 
-  const findingNodes = useMemo(() => new Set(findings.flatMap(sourceObjects)), [findings]);
+  const findingNodes = useMemo(() => new Set(findings.map(finding => finding.resource)), [findings]);
   const nearby = useMemo(() => workload ? workloadNeighborhood(workload, outgoing, incoming) : null,
     [workload, outgoing, incoming]);
   const chosen = selection?.type === 'node' ? nodeIndex.get(selection.id) : null;
@@ -102,10 +103,20 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
     : chosenEdge ? grants.filter(grant =>
       (grant.binding === chosenEdge.source && grant.role === chosenEdge.target) ||
       (grant.subject === chosenEdge.source && grant.binding === chosenEdge.target)) : [];
-  const selectedFindings = chosen ? findings.filter(finding => sourceObjects(finding).includes(chosen.id)) : [];
   const selectedAssessments = assessments.filter(assessment =>
     (chosen || chosenEdge)?.assessment_ids?.includes(assessment.id));
-  const activeFinding = selectedFindings.find(finding => finding.id === focusTarget?.findingId);
+  const assessedFindingIds = new Set(selectedAssessments.map(assessment => assessment.finding_id));
+  const displayedFindings = findings.filter(finding => assessedFindingIds.has(finding.id) ||
+    (chosen && sourceObjects(finding).includes(chosen.id)));
+  const activeFinding = displayedFindings.find(finding => finding.id === focusTarget?.findingId);
+  const explainedIds = new Set(displayedFindings.filter(finding => finding.explanation).map(finding => finding.id));
+  const coverageSelection = chosen ? [chosen] : chosenEdge
+    ? [nodeIndex.get(chosenEdge.source), nodeIndex.get(chosenEdge.target)].filter(Boolean) : [];
+  const relevantIds = chosen && isWorkload(chosen) ? workloadNeighborhood(chosen.id, outgoing, incoming)
+    : new Set([...coverageSelection.map(node => node.id),
+      ...related.filter(edge => accessRelations.has(relation(edge))).flatMap(edge => [edge.source, edge.target])]);
+  const unresolved = new Map((scan.unresolved_references || []).filter(item =>
+    relevantIds.has(item.reference) && isRbacInput(item.reference)).map(item => [JSON.stringify(item), item]));
   const referencesForNode = chosen ? references.filter(ref => ref.source === chosen.id || ref.target === chosen.id) : [];
   const selectedPolicies = chosen ? policies.filter(policy => policy.resource === chosen.id ||
     policy.selected_pods?.includes(chosen.id)) : chosenEdge?.policy ? [chosenEdge.policy] : [];
@@ -120,8 +131,7 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
     return layer === 'access' ? accessRelations.has(relation(edge)) :
       layer === 'network' ? relation(edge) === 'selects_pod' :
         layer === 'operators' ? relation(edge) === 'operator_reference' :
-          layer === 'findings' ? edge.assessment_ids?.length :
-            relation(edge) !== 'selects_pod';
+          relation(edge) !== 'selects_pod';
   }
 
   const diagramNodes = new Map(detailNodes.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(node => [node.id, node]));
@@ -257,8 +267,9 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
         </div>}
         {chosenEdge && <div className="hg-selection">
           <h2>{words(relation(chosenEdge))}</h2>
-          <div className="hg-link-stack"><b>Source</b>{objectLink(chosenEdge.source)}
-            <b>Target</b>{objectLink(chosenEdge.target)}</div>
+          {(layer !== 'findings' || !explainedIds.size) &&
+            <div className="hg-link-stack"><b>Source</b>{objectLink(chosenEdge.source)}
+              <b>Target</b>{objectLink(chosenEdge.target)}</div>}
         </div>}
         {layer === 'coverage' ? <CoverageEvidence coverage={coverage} warnings={scan.collection_errors} selectedKind={chosen && kind(chosen)}/> : <>
           {!chosen && !chosenEdge && LAYER_PROMPTS[layer] && <p className="hg-prompt">{LAYER_PROMPTS[layer]}</p>}
@@ -298,16 +309,27 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
             {chosenEdge && <details className="hg-raw"><summary>Collected reference evidence</summary><pre>{JSON.stringify(chosenEdge, null, 2)}</pre></details>}
           </>}
           {layer === 'findings' && <>
-            {activeFinding && <div className="hg-evidence" data-current-finding="true">
-              <b>{activeFinding.rule}</b><small>{activeFinding.severity} · {activeFinding.description}</small>
-              <details><summary>Collected finding evidence</summary><pre>{JSON.stringify(activeFinding.evidence, null, 2)}</pre></details>
-            </div>}
-            {selectedFindings.filter(finding => finding !== activeFinding).map(finding => <details className="hg-raw" key={finding.id}>
-              <summary>{finding.rule} · {finding.severity}</summary><p>{finding.description}</p>
-              <pre>{JSON.stringify(finding.evidence, null, 2)}</pre>
-            </details>)}
-            {selectedAssessments.map(assessment => <Explanation key={assessment.id} assessment={assessment}
-              grants={grants.filter(grant => assessment.permission_grant_ids?.includes(grant.grant_id))}/>)}
+            {!displayedFindings.length && !selectedAssessments.length && (chosen || chosenEdge) &&
+              <p className="hg-unflagged">{chosenEdge ? 'No finding is attached to this relationship.'
+                : 'No finding is attached to this object in the available evidence.'}</p>}
+            {displayedFindings.map(finding => finding.explanation
+              ? <FindingExplanation key={finding.id} finding={finding} coverage={coverage}
+                active={finding === activeFinding} objectLink={objectLink}/>
+              : finding === activeFinding
+                ? <div className="hg-evidence" data-current-finding="true" key={finding.id}>
+                  <b>{finding.rule}</b><small>{finding.severity} · {finding.description}</small>
+                  <details><summary>Collected finding evidence</summary><pre>{JSON.stringify(finding.evidence, null, 2)}</pre></details>
+                </div>
+                : !assessedFindingIds.has(finding.id) && <details className="hg-raw" key={finding.id}>
+                  <summary>{finding.rule} · {finding.severity}</summary><p>{finding.description}</p>
+                  <pre>{JSON.stringify(finding.evidence, null, 2)}</pre>
+                </details>)}
+            {selectedAssessments.filter(assessment => !explainedIds.has(assessment.finding_id))
+              .map(assessment => <Explanation key={assessment.id} assessment={assessment}
+                grants={grants.filter(grant => assessment.permission_grant_ids?.includes(grant.grant_id))}/>)}
+            <FindingCoverage coverage={coverage} selection={coverageSelection}
+              unresolved={[...unresolved.values()]}
+              onOpenCoverage={() => changeLayer('coverage')}/>
             {!!candidatePaths.length && <label className="hg-path-select">Candidate path
               <select value={pathIndex} onChange={event => setPathIndex(event.target.value)}>
                 <option value="">Select a path</option>

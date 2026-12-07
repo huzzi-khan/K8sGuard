@@ -1,5 +1,6 @@
 import React from 'react';
 import {coverageStatus, policyVisibility} from './clusterGraph.js';
+import {findingCoverageGaps, isRbacInput} from './findingPresentation.js';
 
 export function Explanation({assessment,grants=[]}){
  const a=assessment, evidence=a.evidence||{}, isReview=a.classification==='conditional_review';
@@ -11,7 +12,7 @@ export function Explanation({assessment,grants=[]}){
   <div className="hg-explain-section"><strong>02 · Security interpretation</strong><p>{a.interpretation||'This finding describes a static configuration condition, not observed exploitation.'}</p></div>
   <div className="hg-explain-section"><strong>03 · Prerequisites and unknowns</strong>{unknowns.map((x,i)=><p key={i}>• {x}</p>)}</div>
   {grants.length>0&&<div className="hg-explain-section"><strong>04 · Effective authorization grants ({grants.length})</strong>{grants.map(g=><details key={g.grant_id}><summary>{g.verb} · {g.resource} · {g.scope}</summary><pre>{JSON.stringify(g,null,2)}</pre></details>)}</div>}
-  <div className="hg-explain-section"><strong>Framework mapping · context, not exploit proof</strong>{(a.mitre_attack||[]).length===0&&(a.cis_kubernetes||[]).length===0&&<p>No framework mapping supplied for this assessment.</p>}{(a.mitre_attack||[]).map((m,i)=><p key={'m'+i}>MITRE ATT&amp;CK · {m.technique_id||m.id||'unverified'} · {m.name||m.technique||'Technique reference'} (detection context)</p>)}{(a.cis_kubernetes||[]).map((c,i)=><p key={'c'+i}>CIS upstream candidate · {c.control_id||c.topic||'unverified'} · exact v2.1.0 control applicability pending primary-source verification</p>)}</div>
+  <FrameworkEvidence assessment={a}/>
  </article>
 }
 export function TransitionExplanation({path}){const x=path.explainability||{};return <div className="hg-transition"><h3>Configuration fact</h3><p>{x.configuration_fact||'Supporting Kubernetes artifact relationships are derived from static input.'}</p><h3>Hypothesized consequence</h3><p>{x.hypothesis||path.possible_effect||path.description||'Conditional capability'}</p><h3>Required preconditions</h3>{(path.preconditions||[]).map((x,i)=><p key={i}>• {x}</p>)}<h3>Not verified</h3>{(x.unknowns||[]).map((u,i)=><p key={i}>• {u}</p>)}{path.credential_evidence&&<details><summary>ServiceAccount credential evidence</summary><pre>{JSON.stringify(path.credential_evidence,null,2)}</pre></details>}<p className="hg-caveat">This is a potential transition. K8sGuard has not observed an exploit.</p></div>}
@@ -70,4 +71,77 @@ export function GrantEvidence({grant, rules, objectLink}) {
     <h4>Collected rule evidence</h4>
     <pre>{JSON.stringify(evidence, null, 2)}</pre>
   </details>;
+}
+
+
+function FrameworkEvidence({assessment: a}) {
+  return <div className="hg-explain-section"><strong>Framework mapping · context, not exploit proof</strong>{(a.mitre_attack||[]).length===0&&(a.cis_kubernetes||[]).length===0&&<p>No framework mapping supplied for this assessment.</p>}{(a.mitre_attack||[]).map((m,i)=><p key={'m'+i}>MITRE ATT&amp;CK · {m.technique_id||m.id||'unverified'} · {m.name||m.technique||'Technique reference'} (detection context)</p>)}{(a.cis_kubernetes||[]).map((c,i)=><p key={'c'+i}>CIS upstream candidate · {c.control_id||c.topic||'unverified'} · exact v2.1.0 control applicability pending primary-source verification</p>)}</div>;
+}
+
+const severityLabel = {critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Informational'};
+
+export function FindingExplanation({finding, coverage, objectLink, active}) {
+  const {explanation, severity, rule} = finding;
+  const conditional = explanation.confidence === 'conditional';
+  const sourcesByObject = new Map();
+  for (const source of explanation.sources) {
+    if (!sourcesByObject.has(source.object)) sourcesByObject.set(source.object, []);
+    sourcesByObject.get(source.object).push(source);
+  }
+  return <article className={`hg-explain ${conditional ? 'hg-explain-review' : ''}`}
+    data-rule={rule} data-current-finding={active || undefined}>
+    <header className="hg-rule-header">
+      <strong>{rule}</strong>
+      <span>{conditional ? 'Conditional concern' : 'Evidenced configuration'}</span>
+    </header>
+    <dl className="hg-provenance">
+      <div><dt>Severity</dt><dd>{severityLabel[severity] || severity}</dd></div>
+      <div><dt>Evidence confidence</dt><dd>{conditional ? 'Conditional' : 'Direct configuration evidence'}</dd></div>
+      {coverage && <div><dt>Coverage source</dt><dd>{coverage.source === 'manifest_upload'
+        ? 'Submitted manifests' : 'Live cluster snapshot'}</dd></div>}
+      {explanation.scope && <div><dt>Grant scope</dt><dd>{explanation.scope === '*' ? 'All namespaces' : explanation.scope}</dd></div>}
+    </dl>
+    <section className="hg-explain-section">
+      <strong>Why highlighted</strong><p>{explanation.severity_reason}</p>
+    </section>
+    <section className="hg-explain-section hg-rule-sources">
+      <strong>Source objects and fields</strong>
+      {[...sourcesByObject].map(([id, sources]) => <div className="hg-rule-source" key={id}>
+        {objectLink(id)}
+        {sources.map(source => source.observed
+          ? <details key={source.field} data-evidence-field={source.field}>
+            <summary>{source.field}{source.container && ` · ${source.container}`}
+              {typeof source.value === 'boolean' && <> = {String(source.value)}</>}</summary>
+            <pre>{JSON.stringify(source.value, null, 2)}</pre>
+          </details>
+          : <small key={source.field}>{source.field} · Unresolved</small>)}
+      </div>)}
+    </section>
+    {!!explanation.limits?.length && <details className="hg-explain-section">
+      <summary>Evidence limits</summary><ul>{explanation.limits.map(limit => <li key={limit}>{limit}</li>)}</ul>
+    </details>}
+    <details className="hg-explain-section"><summary>Framework mappings</summary><FrameworkEvidence assessment={finding}/></details>
+  </article>;
+}
+
+export function FindingCoverage({coverage, selection, unresolved, onOpenCoverage}) {
+  const gaps = findingCoverageGaps(coverage, selection);
+  return <section className="hg-finding-coverage" aria-label="Finding coverage">
+    <h3>Coverage</h3>
+    {coverage?.source === 'manifest_upload' && <p>Coverage reflects the submitted manifests only.</p>}
+    {!!(gaps.length || unresolved.length) && <div className="hg-coverage-note">
+      <strong>Coverage gap</strong>
+      {(unresolved.length > 0 || gaps.some(row => isRbacInput(row.kind))) &&
+        <p>The scan cannot determine the full set of broad Secret-read grants for this selection.</p>}
+      {gaps.some(row => !isRbacInput(row.kind)) &&
+        <p>Privileged mode could only be checked on the workloads present in the scan.</p>}
+      {!!gaps.length && <ul>
+        {gaps.map(row => <li key={row.resource}>{row.kind} · {coverageStatus(row)}</li>)}
+      </ul>}
+      {!!unresolved.length && <ul>
+        {unresolved.map(item => <li key={JSON.stringify(item)}><code>{item.reference}</code> · {item.reason}</li>)}
+      </ul>}
+    </div>}
+    <button className="hg-coverage-link" type="button" onClick={onOpenCoverage}>View scan coverage</button>
+  </section>;
 }

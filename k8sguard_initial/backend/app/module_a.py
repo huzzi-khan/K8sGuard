@@ -55,10 +55,23 @@ def oid(obj: dict) -> str:
 
 
 def pod_spec(o: dict) -> dict:
-    s = o.get('spec') or {}
-    if o['kind'] == 'CronJob': s = ((s.get('jobTemplate') or {}).get('spec') or {})
-    if o['kind'] != 'Pod': s = ((s.get('template') or {}).get('spec') or {})
-    return s
+    spec = o.get('spec') or {}
+    if o['kind'] == 'CronJob':
+        spec = (spec.get('jobTemplate') or {}).get('spec') or {}
+    if o['kind'] != 'Pod':
+        spec = (spec.get('template') or {}).get('spec') or {}
+    return spec
+
+
+def pod_containers(obj, spec, fields):
+    root = {
+        'Pod': 'spec',
+        'CronJob': 'spec.jobTemplate.spec.template.spec',
+    }.get(obj['kind'], 'spec.template.spec')
+    for field in fields:
+        for index, container in enumerate(spec.get(field) or []):
+            yield container, f'{root}.{field}[{index}]'
+
 
 def add_finding(fs: list, rule: str, severity: str, resource: str, description: str, evidence: dict, category='capability'):
     fs.append({'id': f'A-{len(fs)+1:04}', 'rule': rule, 'severity': severity, 'resource': resource,
@@ -81,10 +94,12 @@ def inspect_workloads(docs: list[dict], g: nx.DiGraph, fs: list[dict]) -> None:
                             {'volume':vol.get('name'), 'path': (vol.get('hostPath') or {}).get('path')})
         if s.get('automountServiceAccountToken') is True:
             add_finding(fs, 'POD_TOKEN_AUTOMOUNT', 'info', origin, 'ServiceAccount token automount explicitly enabled', {'value':True})
-        for container in (s.get('initContainers') or []) + (s.get('containers') or []) + (s.get('ephemeralContainers') or []):
+        for container, path in pod_containers(o, s, ('initContainers', 'containers', 'ephemeralContainers')):
             sc=container.get('securityContext') or {}; name=container.get('name','unnamed')
             if sc.get('privileged') is True:
-                add_finding(fs, 'PRIVILEGED_CONTAINER', 'critical', origin, f'{name} runs privileged', {'container':name})
+                add_finding(fs, 'PRIVILEGED_CONTAINER', 'critical', origin, f'{name} runs privileged', {
+                    'container': name, 'field': f'{path}.securityContext.privileged', 'value': True,
+                })
             if sc.get('allowPrivilegeEscalation') is True:
                 add_finding(fs, 'PRIVILEGE_ESCALATION_ALLOWED', 'high', origin, f'{name} explicitly allows privilege escalation', {'container':name})
             caps=(sc.get('capabilities') or {}).get('add') or []

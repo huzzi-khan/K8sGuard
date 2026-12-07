@@ -40,7 +40,8 @@ def assess_graph(result: dict) -> dict:
         risky = rule in RISK_RULES
         # Cross-scope operator references require context; scope crossing alone
         # is not evidence of an authorization bypass.
-        conditional = rule == 'CROSS_SCOPE_OPERATOR_REFERENCE'
+        operator_review = rule == 'CROSS_SCOPE_OPERATOR_REFERENCE'
+        conditional = operator_review or finding.get('explanation', {}).get('confidence') == 'conditional'
         if not risky and not conditional:
             continue
         edge_key = None
@@ -48,7 +49,7 @@ def assess_graph(result: dict) -> dict:
             candidate = (ev['binding'], ev['role'])
             if candidate in edge_index:
                 edge_key = candidate
-        elif conditional and ev.get('target'):
+        elif operator_review and ev.get('target'):
             candidate = (ev.get('source', resource), ev['target'])
             if candidate in edge_index:
                 edge_key = candidate
@@ -66,6 +67,9 @@ def assess_graph(result: dict) -> dict:
             'permission_grant_ids': sorted(p['grant_id'] for p in result.get('permission_grants', [])
                 if p['subject'] == resource and p['binding'] == ev.get('binding')
                 and p['role'] == ev.get('role') and p['scope'] == ev.get('scope')
+                and (rule != 'EFFECTIVE_SECRET_READ' or (
+                    p['api_group'] in ev['apiGroups'] and p['resource'] in ev['resources']
+                    and p['verb'] in ev['verbs'] and p['resource_names'] == ev['resourceNames']))
                 and bool(set(p['indicators']) & {
                     'EFFECTIVE_RBAC_WILDCARD': {'RBAC_WILDCARD_PERMISSION'},
                     'EFFECTIVE_SECRET_READ': {'RBAC_SECRET_READ_PERMISSION'},
@@ -79,6 +83,7 @@ def assess_graph(result: dict) -> dict:
             'mitre_attack': finding.get('mitre_attack', []),
             'cis_kubernetes': finding.get('cis_kubernetes', []),
             'interpretation': ('Cross-scope reference exists; review its security implications before treating it as risky.'
+                               if operator_review else 'The configuration warrants review because a required source is unresolved.'
                                if conditional else 'Flagged configuration/capability; not proof of exploitation.'),
         }
         assessments.append(item)
