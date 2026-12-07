@@ -1,5 +1,41 @@
 # K8sGuard verification — 2026-12-05
 
+## Scan coverage in the disposable kind lab
+
+The standard scanner is expected to read all 13 built-in resource types,
+including a successful empty CronJob list and the `echo-ingress`
+NetworkPolicy. The Pod-only scanner is expected to retain the echo Pod
+and report 12 denied lists, including CronJobs and NetworkPolicies.
+
+On baseline `2dc282faee714548521c7e2a39bf32d809998221`, the standard
+scan returned 257 resources with zero collection errors. The Pod-only scan
+returned 18 Pods and 12 HTTP 403 warnings. Both returned graph data. The
+response lacked a positive record of which lists succeeded, so it could
+not show that the standard scanner had read an empty CronJob list.
+
+With the coverage change, the same lab reported 13 `read` types with
+the standard identity and one `read` plus 12 `denied` types with the
+Pod-only identity. Both CronJob counts were zero. Their statuses preserved
+the difference between an empty list and a list the scanner could not
+read. The network policy appeared in the standard scan and selected the
+echo Pod. The Pod-only scan had no policy data for drawing conclusions
+about the Pod's isolation.
+
+Run from the repository root with the backend Python environment active,
+port 8000 free, and the verified `k8sguard-m0` kind lab running with its
+echo and ingress policy fixtures:
+
+```bash
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+python k8sguard_initial/evaluation/verify_scan_coverage.py
+```
+
+The verifier starts a loopback API for each scanner and uses short-lived
+tokens. It checks the saved result, the graph endpoint and the coverage
+rows. The Pod-only ServiceAccount and RBAC fixtures are removed at exit.
+The verifier accepts `--baseline` when run against the original API.
+
 ## Current Module A acceptance — 2026-12-05
 
 **Pass within the documented scope.** The tested application revision is `356797e` on `milestone-0-1-validation`. The following evidence covers the offline analyzer, read-only collection on kind v1.34.3, and the documented dashboard and export workflow.

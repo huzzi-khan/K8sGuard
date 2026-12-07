@@ -1,6 +1,6 @@
 """Verify collector resource identity without requiring a live Kubernetes cluster."""
 import pytest
-from app.cluster_collect import RESOURCE_TYPES, normalize_resource
+from app.cluster_collect import RESOURCE_TYPES, Snapshot, collect_operator_resources, normalize_resource
 
 @pytest.mark.parametrize('collection,kind,api_version', [
     (key, *value) for key, value in RESOURCE_TYPES.items()
@@ -22,7 +22,6 @@ def test_existing_resource_type_is_preserved():
 
 def test_operator_collection_is_allowlisted_and_reports_visibility():
     from kubernetes.client.exceptions import ApiException
-    from app.cluster_collect import collect_operator_resources
 
     class CustomAPI:
         def __init__(self):
@@ -30,6 +29,8 @@ def test_operator_collection_is_allowlisted_and_reports_visibility():
 
         def list_cluster_custom_object(self, group, version, plural, *, _request_timeout):
             self.calls.append((group, version, plural))
+            if plural == 'certificates':
+                raise ApiException(status=404)
             if plural == 'clusterissuers':
                 raise ApiException(status=403, reason='internal detail')
             if version == 'v1' and group == 'external-secrets.io':
@@ -43,14 +44,44 @@ def test_operator_collection_is_allowlisted_and_reports_visibility():
             return {'items': []}
 
     api = CustomAPI()
-    objects, errors = collect_operator_resources(api)
+    snapshot = Snapshot('kind-example')
+    collect_operator_resources(snapshot, api)
     assert {plural for _, _, plural in api.calls} == {
         'certificates', 'issuers', 'clusterissuers', 'externalsecrets', 'secretstores', 'clustersecretstores',
     }
-    assert errors == ['clusterissuers.cert-manager.io: Kubernetes API HTTP 403']
-    assert objects == [{
+    assert snapshot.errors == [
+        'certificates.cert-manager.io: API unavailable in supported versions (v1)',
+        'clusterissuers.cert-manager.io: Kubernetes API HTTP 403',
+    ]
+    rows = {row['resource']: row for row in snapshot.resource_types}
+    assert rows['certificates']['status'] == 'unavailable'
+    assert rows['clusterissuers']['status'] == 'denied'
+    assert rows['clusterissuers']['scope'] == 'cluster'
+    assert rows['issuers']['status'] == 'read'
+    assert rows['issuers']['count'] == 0
+    assert rows['externalsecrets']['api_version'] == 'external-secrets.io/v1beta1'
+    assert snapshot.resources == [{
         'apiVersion': 'external-secrets.io/v1beta1',
         'kind': 'ExternalSecret',
         'metadata': {'name': 'demo', 'namespace': 'lab'},
         'spec': {'secretStoreRef': {'name': 'store', 'kind': 'ClusterSecretStore'}},
     }]
+
+
+def test_cli_exports_snapshot_coverage(monkeypatch, tmp_path):
+    import json
+    import sys
+
+    from app import cluster_collect
+
+    snapshot = Snapshot('kind-example')
+    snapshot.record('pods', 'Pod', 'v1', 'read')
+    monkeypatch.setattr(cluster_collect, 'collect_snapshot', lambda context, include_operators: snapshot)
+    report = tmp_path / 'scan.json'
+    monkeypatch.setattr(sys, 'argv', ['cluster_collect', '--context', 'kind-example', '--output', str(report)])
+    cluster_collect.main()
+    result = json.loads(report.read_text())
+    assert result['source'] == 'live_cluster_snapshot'
+    assert result['resources'] == 0
+    assert result['collection_partial'] is False
+    assert result['coverage'] == snapshot.coverage()
