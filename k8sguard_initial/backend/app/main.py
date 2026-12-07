@@ -33,7 +33,8 @@ async def upload_manifest(file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     scan_id = str(uuid.uuid4())
-    result = {"scan_id": scan_id, **analyze(docs), "coverage": manifest_coverage(docs, scanned_at)}
+    coverage = manifest_coverage(docs, scanned_at)
+    result = {"scan_id": scan_id, **analyze(docs, coverage=coverage), "coverage": coverage}
     scans[scan_id] = result
     return result
 
@@ -77,7 +78,7 @@ def scan_live_cluster(request: Request, x_local_scan_token: str | None = Header(
         })
     if len(snapshot.resources) > 10000:
         raise HTTPException(status_code=413, detail="Too many resources for local scan")
-    result = {"scan_id": str(uuid.uuid4()), **analyze(snapshot.resources), **collection}
+    result = {"scan_id": str(uuid.uuid4()), **analyze(snapshot.resources, coverage=collection["coverage"]), **collection}
     result["limitations"].append(collection_limitations(include_operators))
     scans[result["scan_id"]] = result
     return result

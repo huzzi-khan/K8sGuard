@@ -70,6 +70,21 @@ The Pod-only scanner still shows the echo Pod, while its NetworkPolicy row
 says `denied`. That scan leaves the administrator without evidence about
 which policies select the Pod.
 
+## Operator reference evidence
+
+The full scan and export include `operator_references`. The existing
+`status` describes whether a target was resolved. `outcome` distinguishes
+`expected`, `unresolved`, and `configuration_concern`. Each row identifies
+the source object, supported reference field, target kind and scope,
+expected object ID, and target visibility. `target` is populated for
+observed objects. An unresolved reference creates no relationship edge.
+
+`target_visibility` distinguishes a target absent from a successful list
+from collection gaps and absence from an upload. The store namespace
+concern includes the observed explicit namespace names. The [supported
+reference table](OPERATOR-REFERENCES.md) lists field semantics, API versions,
+and upstream documentation.
+
 ## Finding explanations
 
 `EFFECTIVE_SECRET_READ` and `PRIVILEGED_CONTAINER` include an additive

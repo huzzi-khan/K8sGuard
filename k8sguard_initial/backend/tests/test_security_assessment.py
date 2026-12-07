@@ -24,12 +24,13 @@ def test_risk_is_not_automatically_assigned_to_ordinary_relationships():
     assert use_edges and all(e['security_state'] == 'unassessed' for e in use_edges)
 
 
-def test_cross_scope_reference_is_not_automatically_red():
-    data = analyze(parse_manifests((BASE / 'operator_and_paths.yaml').read_bytes()))
-    assessments = [a for a in data['graph_assessments'] if a['rule'] == 'CROSS_SCOPE_OPERATOR_REFERENCE']
-    assert assessments
-    assert all(a['classification'] == 'conditional_review' for a in assessments)
-    assert all(a['target_type'] == 'edge' for a in assessments)
+def test_store_namespace_exclusion_is_a_conditional_assessment():
+    data = analyze(parse_manifests((BASE / 'operator_reference_evidence.yaml').read_bytes()))
+    assessments = [a for a in data['graph_assessments'] if a['rule'] == 'CLUSTER_SECRET_STORE_NAMESPACE_EXCLUDED']
+    assert len(assessments) == 1
+    assert assessments[0]['classification'] == 'conditional_review'
+    assert assessments[0]['target_type'] == 'edge'
+    assert assessments[0]['interpretation'] == 'The store’s explicit namespace conditions exclude team-a.'
 
 
 def test_assessments_include_no_fabricated_cis_control_ids():

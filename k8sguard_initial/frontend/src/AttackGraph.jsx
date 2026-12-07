@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {sourceObjects} from './ScanFindings.jsx';
 import GraphDiagram from './GraphDiagram.jsx';
-import {CoverageEvidence, Explanation, FindingCoverage, FindingExplanation, GrantEvidence, TransitionExplanation} from './GraphEvidence.jsx';
+import {CoverageEvidence, Explanation, FindingCoverage, FindingExplanation, GrantEvidence, OperatorReferenceEvidence, TransitionExplanation} from './GraphEvidence.jsx';
 import {
   accessRelations, collected, edgeKey, groupLabel, groupOf, inventory, isWorkload, kind,
   name, policyVisibility, relation, workloadNeighborhood,
@@ -117,7 +117,8 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
       ...related.filter(edge => accessRelations.has(relation(edge))).flatMap(edge => [edge.source, edge.target])]);
   const unresolved = new Map((scan.unresolved_references || []).filter(item =>
     relevantIds.has(item.reference) && isRbacInput(item.reference)).map(item => [JSON.stringify(item), item]));
-  const referencesForNode = chosen ? references.filter(ref => ref.source === chosen.id || ref.target === chosen.id) : [];
+  const selectedReferences = references.filter(ref => chosen ? ref.source === chosen.id || ref.target === chosen.id
+    : chosenEdge && ref.source === chosenEdge.source && ref.target === chosenEdge.target);
   const selectedPolicies = chosen ? policies.filter(policy => policy.resource === chosen.id ||
     policy.selected_pods?.includes(chosen.id)) : chosenEdge?.policy ? [chosenEdge.policy] : [];
   const candidatePaths = [...paths, ...transitions].filter(path => path.nodes?.length);
@@ -267,7 +268,7 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
         </div>}
         {chosenEdge && <div className="hg-selection">
           <h2>{words(relation(chosenEdge))}</h2>
-          {(layer !== 'findings' || !explainedIds.size) &&
+          {(layer !== 'findings' || !explainedIds.size) && (layer !== 'operators' || !selectedReferences.length) &&
             <div className="hg-link-stack"><b>Source</b>{objectLink(chosenEdge.source)}
               <b>Target</b>{objectLink(chosenEdge.target)}</div>}
         </div>}
@@ -301,13 +302,11 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
               <summary>{policy.resource}</summary><pre>{JSON.stringify(policy, null, 2)}</pre>
             </details>)}
           </>}
-          {layer === 'operators' && <>
-            {chosen && (referencesForNode.length ? referencesForNode.map((ref, index) => <details className="hg-raw" key={index}>
-              <summary>{ref.kind} {ref.name} · {ref.status}</summary><pre>{JSON.stringify(ref, null, 2)}</pre>
-              {ref.target && objectLink(ref.target)}
-            </details>) : <p>No Operator references in the scan evidence for this object.</p>)}
-            {chosenEdge && <details className="hg-raw"><summary>Collected reference evidence</summary><pre>{JSON.stringify(chosenEdge, null, 2)}</pre></details>}
-          </>}
+          {layer === 'operators' && (chosen || chosenEdge) && (selectedReferences.length
+            ? selectedReferences.map(ref => <OperatorReferenceEvidence
+              key={JSON.stringify([ref.source, ref.reference_field])} reference={ref} objectLink={objectLink}
+              onOpenCoverage={() => changeLayer('coverage')}/>)
+            : <p>No supported Operator references in the scan evidence for this selection.</p>)}
           {layer === 'findings' && <>
             {!displayedFindings.length && !selectedAssessments.length && (chosen || chosenEdge) &&
               <p className="hg-unflagged">{chosenEdge ? 'No finding is attached to this relationship.'

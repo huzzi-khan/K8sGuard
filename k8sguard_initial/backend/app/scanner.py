@@ -11,10 +11,11 @@ from .attack_engine import capability_transitions
 from .cis_checks import evaluate_static_controls
 from .frameworks import annotate
 from .finding_evidence import explain_findings
+from .operator_references import inspect_operator_references
 from .security_assessment import assess_graph
 from .network_reachability import evaluate_flows
 from .module_a import (
-    api_group, derive_attack_paths, inspect_network_policies, inspect_operator_references,
+    api_group, derive_attack_paths, inspect_network_policies,
     inspect_workloads, native_kind, oid as identity, pod_containers, pod_spec, resource_namespace,
 )
 
@@ -40,7 +41,7 @@ def parse_manifests(content: bytes) -> list[dict[str, Any]]:
     return docs
 
 
-def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
+def analyze(docs: list[dict[str, Any]], *, coverage: dict | None = None) -> dict[str, Any]:
     """Initial static rules and RBAC bindings graph, not a complete attack-path engine."""
     g = nx.DiGraph()
     findings: list[dict[str, Any]] = []
@@ -87,7 +88,7 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
     permission_grants = permission_records(effective_permissions)
     findings.extend(grant_findings(effective_permissions))
     inspect_workloads(supported, g, findings)
-    reference_links = inspect_operator_references(docs, g, findings)
+    reference_links = inspect_operator_references(docs, g, findings, coverage)
     network_policies = inspect_network_policies(supported, findings)
     network_flows = evaluate_flows(supported)
     attack_paths = derive_attack_paths(effective_permissions, supported, g)
@@ -99,7 +100,7 @@ def analyze(docs: list[dict[str, Any]]) -> dict[str, Any]:
             "limitations": ["Initial rules only: findings are capabilities, not proven exploit paths.",
                              "Offline RBAC only covers explicit ServiceAccount subjects and supplied roles; unresolved references are returned.",
                              "Pod-to-pod TCP policy allowance is evaluated for supplied Pods and ports 80/443 only; this does not establish actual connectivity, CNI enforcement or live-cluster reachability.",
-                             "Operator references use a finite set of known field names and only confirm targets present in the supplied snapshot.",
+                             "Operator references use documented fields and confirm targets present in the supplied snapshot.",
                              "Resource-specific checks apply to recognized API groups and kinds. Unrestricted schema-agnostic CRD discovery is outside this scanner.",
                              "CIS-aligned local checks are not official benchmark control audits; missing values are unknown, not pass.",
                              "Conditional attack transitions assume an attacker foothold and usable credentials; they do not prove exploitation.",]})

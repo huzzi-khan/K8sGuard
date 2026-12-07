@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {collected, edgeKey, kind, name, relation} from './clusterGraph.js';
+import {collected, edgeKey, groupLabel, groupOf, kind, name, relation} from './clusterGraph.js';
 import {findingHighlight} from './findingPresentation.js';
 
 const KIND = {
@@ -42,7 +42,8 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
-  const columns = Math.max(1, Math.min(4, nodes.length, Math.floor(width / 148)));
+  const columnLimit = layer === 'operators' && nodes.length <= 6 ? 2 : 4;
+  const columns = Math.max(1, Math.min(columnLimit, nodes.length, Math.floor(width / 148)));
   const height = Math.max(280, Math.ceil(nodes.length / columns) * 115 + 54);
   const coords = new Map(nodes.map((node, i) => [
     node.id, {x: width * ((i % columns) + .5) / columns, y: Math.floor(i / columns) * 115 + 85},
@@ -86,10 +87,11 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
           const distance = Math.hypot(dx, dy);
           const path = `M${from.x + dx / distance * 24} ${from.y + dy / distance * 24} L${to.x - dx / distance * 26} ${to.y - dy / distance * 26}`;
           const id = edgeKey(edge), label = relation(edge).replaceAll('_', ' ');
-          const highlight = findingsLayer ? findingHighlight(edge) : null;
+          const highlight = findingsLayer ? findingHighlight(edge)
+            : layer === 'operators' && edge.reference_outcome === 'configuration_concern' ? 'review' : null;
           const marker = HIGHLIGHTS[highlight] ? highlight : 'default';
           return <g key={id} className="hg-edge" role="button" tabIndex={0}
-            data-highlight={highlight || undefined}
+            data-highlight={highlight || undefined} data-reference-outcome={edge.reference_outcome}
             aria-label={`${edge.source} ${label} ${edge.target}${highlight ? ' · ' + styles[highlight] : ''}`}
             aria-pressed={selection?.id === id} onClick={() => onEdge(edge)}
             onKeyDown={event => activate(event, () => onEdge(edge))}>
@@ -115,7 +117,9 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
             <Shape node={node}/>
             <text className="hg-node-text" y="36" textAnchor="middle">{shorten(name(node))}</text>
             <text className="hg-node-kind" y="51" textAnchor="middle">{shorten(kind(node))}</text>
-            {reference && <text className="hg-node-kind" y="65" textAnchor="middle">Reference only</text>}
+            {(reference || layer === 'operators') && <text className="hg-node-kind" y="65" textAnchor="middle">
+              {reference ? 'Reference only' : shorten(groupLabel(groupOf(node)))}
+            </text>}
             <title>{node.id}</title>
           </g>;
         })}

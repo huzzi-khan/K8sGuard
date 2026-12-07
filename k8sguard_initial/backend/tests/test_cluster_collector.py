@@ -85,3 +85,19 @@ def test_cli_exports_snapshot_coverage(monkeypatch, tmp_path):
     assert result['resources'] == 0
     assert result['collection_partial'] is False
     assert result['coverage'] == snapshot.coverage()
+
+
+def test_store_projection_preserves_only_explicit_namespace_conditions():
+    from app.cluster_collect import project_operator
+
+    raw = {'metadata': {'name': 'shared', 'annotations': {'hidden': 'discard'}}, 'spec': {
+        'conditions': [{'namespaces': ['team-a']}],
+        'provider': {'raw': 'discard'}, 'credentials': 'discard',
+    }, 'status': {'raw': 'discard'}}
+    result = project_operator(raw, 'ClusterSecretStore', 'external-secrets.io/v1', None)
+    assert result == {
+        'apiVersion': 'external-secrets.io/v1', 'kind': 'ClusterSecretStore',
+        'metadata': {'name': 'shared'}, 'spec': {'conditions': [{'namespaces': ['team-a']}]},
+    }
+    raw['spec']['conditions'].append({'namespaceSelector': {'matchLabels': {'fixture': 'enabled'}}})
+    assert project_operator(raw, 'ClusterSecretStore', 'external-secrets.io/v1', None)['spec'] == {}

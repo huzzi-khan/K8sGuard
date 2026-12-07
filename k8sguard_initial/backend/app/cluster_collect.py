@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 
+from .operator_references import OPERATOR_TYPES, namespace_conditions, operator_spec
 from .scan_coverage import scan_started_at
 
 
@@ -26,21 +27,6 @@ RESOURCE_TYPES = {
     'rolebindings': ('RoleBinding', 'rbac.authorization.k8s.io/v1'),
     'clusterrolebindings': ('ClusterRoleBinding', 'rbac.authorization.k8s.io/v1'),
     'networkpolicies': ('NetworkPolicy', 'networking.k8s.io/v1'),
-}
-
-
-# Only these resources may be requested by the optional Operator scan.
-OPERATOR_TYPES = {
-    'cert-manager.io': (('v1',), {
-        'certificates': ('Certificate', ('issuerRef',)),
-        'issuers': ('Issuer', ()),
-        'clusterissuers': ('ClusterIssuer', ()),
-    }),
-    'external-secrets.io': (('v1', 'v1beta1'), {
-        'externalsecrets': ('ExternalSecret', ('secretStoreRef',)),
-        'secretstores': ('SecretStore', ()),
-        'clustersecretstores': ('ClusterSecretStore', ()),
-    }),
 }
 
 
@@ -106,25 +92,29 @@ def record_failure(snapshot, resource, kind, api_version, label, exc):
     snapshot.record(resource, kind, api_version, 'denied' if status in (401, 403) else 'unavailable')
 
 
-def project_operator(item, kind, api_version, fields):
+def project_operator(item, kind, api_version, reference_field):
     metadata = item['metadata']
-    spec = item.get('spec')
-    spec = spec if isinstance(spec, dict) else {}
+    spec = operator_spec(item)
+    projected = {}
+    reference = spec.get(reference_field) if reference_field else None
+    if isinstance(reference, dict):
+        fields = ('name', 'kind', 'group') if kind == 'Certificate' else ('name', 'kind')
+        projected[reference_field] = {field: reference[field] for field in fields if isinstance(reference.get(field), str)}
+    if kind == 'ClusterSecretStore':
+        conditions = namespace_conditions(spec.get('conditions'))
+        if conditions is not None:
+            projected['conditions'] = conditions
     return {
         'apiVersion': api_version,
         'kind': kind,
         'metadata': {key: metadata[key] for key in ('name', 'namespace') if key in metadata},
-        'spec': {
-            key: {field: spec[key][field] for field in ('name', 'kind', 'group', 'namespace')
-                  if isinstance(spec[key].get(field), str)}
-            for key in fields if isinstance(spec.get(key), dict)
-        },
+        'spec': projected,
     }
 
 
 def collect_operator_resources(snapshot: Snapshot, custom_api=None):
     for group, (versions, types) in OPERATOR_TYPES.items():
-        for plural, (kind, fields) in types.items():
+        for plural, (kind, reference_field) in types.items():
             if custom_api is None:
                 snapshot.record(plural, kind, f'{group}/{versions[0]}', 'not_requested')
                 continue
@@ -139,7 +129,7 @@ def collect_operator_resources(snapshot: Snapshot, custom_api=None):
                     record_failure(snapshot, plural, kind, api_version, label, exc)
                 else:
                     record_list(snapshot, plural, kind, api_version, label, response,
-                                lambda item: project_operator(item, kind, api_version, fields))
+                                lambda item: project_operator(item, kind, api_version, reference_field))
                 break
             else:
                 snapshot.errors.append(f'{label}: API unavailable in supported versions ({", ".join(versions)})')
@@ -218,11 +208,12 @@ def main():
         raise SystemExit(f'No usable resources or lists collected. Collection errors: {snapshot.errors}')
     if len(snapshot.resources) > args.max_resources:
         raise SystemExit('Snapshot exceeds resource safety limit')
-    result = analyze(snapshot.resources)
+    coverage = snapshot.coverage()
+    result = analyze(snapshot.resources, coverage=coverage)
     result['collection_errors'] = snapshot.errors
     result['source'] = 'live_cluster_snapshot'
     result['collection_partial'] = bool(snapshot.errors)
-    result['coverage'] = snapshot.coverage()
+    result['coverage'] = coverage
     result['limitations'].append(collection_limitations(args.include_operators))
     destination = Path(args.output)
     destination.write_text(json.dumps(result, indent=2, default=str), encoding='utf8')

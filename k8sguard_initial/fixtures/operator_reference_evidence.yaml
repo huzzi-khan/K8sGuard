@@ -1,0 +1,42 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: shared-certificate, namespace: team-a}
+spec:
+  secretName: fixture-tls
+  dnsNames: [a.example.test]
+  issuerRef: {name: shared-issuer, kind: ClusterIssuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: shared-certificate, namespace: team-b}
+spec:
+  secretName: fixture-tls
+  dnsNames: [b.example.test]
+  issuerRef: {name: shared-issuer, kind: ClusterIssuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: shared-issuer}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: missing-issuer-certificate, namespace: team-a}
+spec:
+  secretName: missing-issuer-tls
+  dnsNames: [missing.example.test]
+  issuerRef: {name: missing-issuer}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: restricted-store-reference, namespace: team-a}
+spec:
+  secretStoreRef: {name: team-b-store, kind: ClusterSecretStore}
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata: {name: team-b-store}
+spec:
+  conditions:
+    - namespaces: [team-b]

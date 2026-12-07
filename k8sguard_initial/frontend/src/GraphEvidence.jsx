@@ -145,3 +145,55 @@ export function FindingCoverage({coverage, selection, unresolved, onOpenCoverage
     <button className="hg-coverage-link" type="button" onClick={onOpenCoverage}>View scan coverage</button>
   </section>;
 }
+
+const referenceOutcomes = {
+  expected: 'Expected relationship',
+  unresolved: 'Unresolved target',
+  configuration_concern: 'Configuration concern',
+};
+
+const referenceVisibility = {
+  observed: 'Collected',
+  not_in_list: 'Absent from the complete list',
+  not_in_snapshot: 'Outside the supplied snapshot',
+  denied: 'List denied',
+  unavailable: 'API unavailable',
+  incomplete: 'Incomplete list',
+  not_requested: 'Collection not requested',
+  unsupported: 'Unsupported target kind or API group',
+  unknown: 'Unknown',
+};
+
+export function OperatorReferenceEvidence({reference, objectLink, onOpenCoverage}) {
+  const ref = reference;
+  const outcome = ref.outcome || (ref.target ? 'expected' : 'unresolved');
+  const targetVersions = ref.target_api_version || ref.target_api_versions?.join(', ');
+  return <article className="hg-operator-reference" data-outcome={outcome}>
+    <header>
+      <strong>{ref.kind} {ref.name}</strong>
+      <span className="hg-operator-outcome">{referenceOutcomes[outcome]}</span>
+    </header>
+    {ref.reason && <p>{ref.reason}</p>}
+    <dl className="hg-provenance">
+      <div><dt>Source</dt><dd>{objectLink(ref.source)}</dd></div>
+      <div><dt>Source field</dt><dd><code>{ref.reference_field}</code></dd></div>
+      {ref.source_api_version && <div><dt>Source API</dt><dd>{ref.source_api_version}</dd></div>}
+      <div><dt>Target</dt><dd>{ref.target ? objectLink(ref.target) :
+        <code>{ref.expected_target || [ref.kind, ref.name].join(' ')}</code>}</dd></div>
+      {ref.target_scope && <div><dt>Target scope</dt><dd>{ref.target_scope === 'cluster' ? 'Cluster' :
+        `Namespace ${ref.target_namespace}`}</dd></div>}
+      {targetVersions && <div><dt>Target API</dt><dd>{targetVersions}</dd></div>}
+      {ref.target_visibility && <div><dt>Target visibility</dt><dd>{referenceVisibility[ref.target_visibility]}</dd></div>}
+    </dl>
+    {ref.condition_evidence && <section className="hg-explain-section">
+      <strong>Store namespace conditions</strong>
+      <p><code>{ref.condition_evidence.field}</code></p>
+      <p>Allowed namespaces {ref.condition_evidence.allowed_namespaces.join(', ')}.</p>
+    </section>}
+    <p>The reference documents configuration. Controller activity remains unverified.</p>
+    <div className="hg-operator-actions">
+      {ref.documentation_url && <a href={ref.documentation_url} target="_blank" rel="noreferrer">Operator documentation</a>}
+      {outcome === 'unresolved' && <button type="button" className="hg-coverage-link" onClick={onOpenCoverage}>View scan coverage</button>}
+    </div>
+  </article>;
+}

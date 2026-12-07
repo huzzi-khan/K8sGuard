@@ -11,8 +11,7 @@ read or what the upload supplied.
 | `PRIVILEGED_CONTAINER` | A collected Pod or workload template contains a container with an explicit `securityContext.privileged: true`. Show the workload ID, container name and exact field with its value. | **Critical.** Privileged mode removes important container isolation and makes compromise of the workload more consequential for the node. The field alone describes configuration. | An unreadable workload list leaves the check unevaluated for objects outside collection. An absent or false field in a visible workload does not trigger the rule. |
 
 A workload-to-ServiceAccount relationship shows which account the workload
-references. The relationship alone carries no finding severity. Existing
-cross-scope Operator reference assessments remain conditional concerns.
+references. The relationship alone carries no finding severity. See [Operator reference evidence](OPERATOR-REFERENCES.md) for the separate Operator rules.
 
 The graph uses the scan coverage report for resource-type visibility and
 identifies unresolved objects separately. A coverage gap carries no severity
