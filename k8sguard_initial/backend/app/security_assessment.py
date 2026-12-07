@@ -38,9 +38,7 @@ def assess_graph(result: dict) -> dict:
         ev = finding.get('evidence') or {}
         severity = finding.get('severity', 'info')
         risky = rule in RISK_RULES
-        # Cross-scope operator references require context; scope crossing alone
-        # is not evidence of an authorization bypass.
-        operator_review = rule == 'CROSS_SCOPE_OPERATOR_REFERENCE'
+        operator_review = rule in {'CROSS_SCOPE_OPERATOR_REFERENCE', 'CLUSTER_SECRET_STORE_NAMESPACE_EXCLUDED'}
         conditional = operator_review or finding.get('explanation', {}).get('confidence') == 'conditional'
         if not risky and not conditional:
             continue
@@ -58,6 +56,11 @@ def assess_graph(result: dict) -> dict:
         if not edge_key and resource not in node_index:
             continue
         classification = 'conditional_review' if conditional else 'detected_risky_configuration'
+        interpretation = 'Flagged configuration/capability; not proof of exploitation.'
+        if operator_review:
+            interpretation = ev.get('reason', 'Cross-scope reference exists; review its security implications before treating it as risky.')
+        elif conditional:
+            interpretation = 'The configuration warrants review because a required source is unresolved.'
         item = {
             'id': f'GA-{len(assessments)+1:04}', 'finding_id': finding.get('id'),
             'rule': rule, 'severity': severity, 'classification': classification,
@@ -82,9 +85,7 @@ def assess_graph(result: dict) -> dict:
             'description': finding.get('description'),
             'mitre_attack': finding.get('mitre_attack', []),
             'cis_kubernetes': finding.get('cis_kubernetes', []),
-            'interpretation': ('Cross-scope reference exists; review its security implications before treating it as risky.'
-                               if operator_review else 'The configuration warrants review because a required source is unresolved.'
-                               if conditional else 'Flagged configuration/capability; not proof of exploitation.'),
+            'interpretation': interpretation,
         }
         assessments.append(item)
         key = ('edge', *edge_key) if edge_key else ('node', resource)

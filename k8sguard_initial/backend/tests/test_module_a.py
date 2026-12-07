@@ -13,10 +13,13 @@ def test_effective_capability_path_exists():
     assert p['nodes'][-1]=='Role/app-ns/secrets-reader'
     assert p['classification']=='capability_path'
 
-def test_operator_cross_scope_reference_verified():
-    r=result()
-    assert any(x['status']=='resolved' and x['cross_scope'] for x in r['operator_references'])
-    assert any(f['rule']=='CROSS_SCOPE_OPERATOR_REFERENCE' for f in r['findings'])
+def test_operator_cross_scope_reference_is_expected_for_a_cluster_issuer():
+    data = result()
+    reference = data['operator_references'][0]
+    assert reference['status'] == 'resolved'
+    assert reference['cross_scope'] is True
+    assert reference['outcome'] == 'expected'
+    assert not any(f['rule'] == 'CROSS_SCOPE_OPERATOR_REFERENCE' for f in data['findings'])
 
 def test_missing_target_is_unresolved_not_confirmed():
     docs=parse_manifests(FIXTURE.read_bytes())

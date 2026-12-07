@@ -4,7 +4,6 @@ Claims are confined to capabilities supported by supplied objects. A reference e
 is not proof of exploitability; network reachability is intentionally not inferred.
 """
 from __future__ import annotations
-from typing import Any
 import networkx as nx
 
 WORKLOADS = {'Pod', 'Deployment', 'DaemonSet', 'StatefulSet', 'Job', 'CronJob', 'ReplicaSet'}
@@ -23,7 +22,6 @@ KIND_GROUPS = {
     'StorageClass': 'storage.k8s.io',
     'CustomResourceDefinition': 'apiextensions.k8s.io',
 }
-REF_KEYS = {'issuerRef', 'secretStoreRef', 'storeRef', 'clusterIssuerRef'}
 
 
 def namespace(obj: dict) -> str:
@@ -106,45 +104,6 @@ def inspect_workloads(docs: list[dict], g: nx.DiGraph, fs: list[dict]) -> None:
             dangerous=sorted(set(caps)&{'SYS_ADMIN','SYS_PTRACE','NET_ADMIN','DAC_READ_SEARCH','SYS_MODULE'})
             if dangerous:
                 add_finding(fs, 'DANGEROUS_CAPABILITIES','high',origin,f'{name} adds high-impact Linux capabilities',{'container':name,'capabilities':dangerous})
-
-def inspect_operator_references(docs: list[dict], g: nx.DiGraph, fs: list[dict]) -> list[dict]:
-    """Known reference keys + kind/name resolution. Unresolved candidates are not confirmed edges."""
-    known = {
-        (api_group(obj), obj['kind'], resource_namespace(obj), obj['metadata']['name']): oid(obj)
-        for obj in docs
-    }
-    links = []
-    for o in docs:
-        source=oid(o)
-        def walk(x: Any, path: str):
-            if isinstance(x, list):
-                for i,v in enumerate(x): walk(v, f'{path}[{i}]')
-            elif isinstance(x, dict):
-                for k,v in x.items():
-                    p=f'{path}.{k}' if path else k
-                    if k in REF_KEYS and isinstance(v,dict) and isinstance(v.get('name'),str):
-                        kind=v.get('kind')
-                        if not kind:
-                            kind={'secretStoreRef':'SecretStore','storeRef':'SecretStore','issuerRef':'Issuer'}.get(k)
-                        if not kind: continue
-                        group = v.get('group', KIND_GROUPS.get(kind))
-                        refns = v.get('namespace') or namespace(o)
-                        scope = 'cluster' if kind in CLUSTER_KINDS and group == KIND_GROUPS.get(kind) else refns
-                        target = known.get((group, kind, scope, v['name'])) if isinstance(group, str) else None
-                        record={'source':source,'reference_field':p,'kind':kind,'name':v['name'],
-                                'target':target,'status':'resolved' if target else 'unresolved',
-                                'cross_scope':bool(target and scope != namespace(o))}
-                        links.append(record)
-                        if target:
-                            g.add_edge(source,target,relation='operator_reference',field=p,
-                                       cross_namespace=record['cross_scope'],confidence='verified_object_reference')
-                            if record['cross_scope']:
-                                add_finding(fs,'CROSS_SCOPE_OPERATOR_REFERENCE','medium',source,
-                                            'Custom resource references a resource in another scope',record, 'reference')
-                    walk(v,p)
-        if o['kind'] not in {'Role','ClusterRole','RoleBinding','ClusterRoleBinding'}:
-            walk(o.get('spec') or {},'spec')
-    return links
 
 def _matches(labels: dict, selector: dict) -> bool:
     """Evaluate Kubernetes LabelSelector matchLabels and matchExpressions."""

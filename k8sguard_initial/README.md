@@ -72,7 +72,7 @@ future work. Do not present Module A as complete in this iteration.
 Use `fixtures/operator_and_paths.yaml` to demonstrate a Deployment's ServiceAccount access through a RoleBinding, a resolved cert-manager ClusterIssuer reference, a pod security warning, and an ingress-deny NetworkPolicy inventory entry.
 
 - `attack_paths` represents **capability/authorization graph paths**, **not proven exploit chains**.
-- `operator_references` resolves recognized reference-field names only against objects supplied in the scan. Missing targets remain `unresolved`.
+- `operator_references` resolves documented cert-manager Certificate and ExternalSecret fields against the scan inventory. The inspector explains target visibility and the supported store namespace concern. [Supported Operator references](../docs/OPERATOR-REFERENCES.md)
 - `network_policies` inventories selected policy direction/rule counts but **does not compute network reachability**.
 - Live-cluster discovery and full generalized CRD resolution remain incomplete; do not present this as fully complete Module A.
 

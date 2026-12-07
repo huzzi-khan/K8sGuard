@@ -289,3 +289,20 @@
 .hg-finding-coverage { margin-top: 12px; padding-top: 2px; border-top: 1px solid var(--hg-border); }
 .hg-finding-coverage ul { margin: 6px 0 0; padding-left: 18px; }
 .hg-finding-coverage .hg-coverage-note p { margin: 4px 0; }
+
+.hg-operator-reference {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--hg-border);
+  border-radius: 7px;
+
+  header { display: grid; gap: 5px; }
+  &[data-outcome="configuration_concern"] { border-left: 3px solid #986320; }
+  &[data-outcome="unresolved"] { border-left: 3px solid #6485b8; }
+}
+
+.hg-operator-outcome { color: var(--hg-muted); }
+.hg-operator-reference[data-outcome="configuration_concern"] .hg-operator-outcome { color: #80581d; }
+.hg-operator-actions { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: baseline; }
+.hg-operator-actions a { color: var(--hg-blue); }
+.hg-operator-actions button { margin-top: 0; }

@@ -151,3 +151,32 @@ def test_role_coverage_and_observed_evidence_are_independent(monkeypatch, role_s
         assert findings[0]['explanation']['confidence'] == 'configuration_evidence'
         assert edge['security_state'] == 'risk'
         assert edge['highest_severity'] == 'high'
+
+
+def test_operator_reference_reports_target_list_denied(monkeypatch):
+    class OperatorAPI:
+        def list_cluster_custom_object(self, group, version, resource, *, _request_timeout):
+            if resource == 'clusterissuers':
+                raise ApiException(status=403, reason='private API detail')
+            if resource == 'certificates':
+                return {'items': [{
+                    'metadata': {'name': 'source', 'namespace': 'demo'},
+                    'spec': {'issuerRef': {'name': 'shared', 'kind': 'ClusterIssuer'}},
+                }]}
+            return {'items': []}
+
+    stub_lists(monkeypatch, {}, {'items': []})
+    monkeypatch.setattr(kube_client, 'CustomObjectsApi', lambda api: OperatorAPI())
+    monkeypatch.setenv('K8SGUARD_LOCAL_SCAN_TOKEN', 'test-token')
+    monkeypatch.setenv('K8SGUARD_CONTEXT', 'kind-example')
+    monkeypatch.setenv('K8SGUARD_INCLUDE_OPERATORS', '1')
+    response = client.post('/api/scans/live', headers={'X-Local-Scan-Token': 'test-token'})
+    assert response.status_code == 200
+    result = response.json()
+    reference = result['operator_references'][0]
+    assert reference['target_visibility'] == 'denied'
+    assert reference['expected_target'] == 'ClusterIssuer/cluster/shared'
+    assert reference['outcome'] == 'unresolved'
+    assert reference['target'] is None
+    assert 'private API detail' not in response.text
+    assert not any(edge['relation'] == 'operator_reference' for edge in result['edges'])

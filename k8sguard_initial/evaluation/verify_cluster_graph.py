@@ -70,9 +70,8 @@ def offline_graph(browser, directory):
     browser.activate('.hg-breadcrumb button:last-of-type')
     select(browser, 'Certificate/app-ns/service-tls')
     layer(browser, 'Operator references')
-    browser.text('.hg-inspector', 'ClusterIssuer org-issuer · resolved')
-    browser.activate('.hg-inspector details summary')
-    browser.text('.hg-inspector pre', 'ClusterIssuer/cluster/org-issuer')
+    browser.text('.hg-operator-reference', 'Expected relationship')
+    browser.text('.hg-operator-reference', 'ClusterIssuer/cluster/org-issuer')
     assert browser.js('return !!document.querySelector(\'[data-object-id="ClusterIssuer/cluster/org-issuer"]\')')
     print('PASS Firefox offline inventory, workload and granting rule, persistent selection, Operator evidence, and finding deep link')
 
