@@ -1,5 +1,88 @@
 # K8sGuard status
 
+## Verified Module A administrator workflows
+
+Verified on 2026-12-08 from clean `main` at
+`da88ef3c2904d13c7900eb976061cfc49378381c`. The run used Python 3.11.18,
+Node 22.23.5, npm 10.9.9, Firefox 147.0.3, geckodriver 0.36.0, and the
+disposable `kind-k8sguard-m0` cluster running Kubernetes v1.34.3.
+[CI on the tested commit](https://github.com/huzzi-khan/K8sGuard/actions/runs/47944207318)
+
+| Check | Result | Observed evidence |
+| --- | --- | --- |
+| Whole-cluster overview | Pass | Firefox opened on the standard identity's visible inventory, with namespace groups and a separate cluster-scoped group. Paging through cluster-scoped objects worked. The Pod-only view had zero collected cluster-scoped objects and still showed echo. |
+| Finding-to-source navigation | Pass | Firefox recovered after an invalid YAML upload. Keyboard navigation opened the `RBAC_WILDCARD` finding's source `Role/demo/excessive` and focused the inspector. The offline graph also linked `data-service` to its ServiceAccount, binding and granting Role. |
+| Coverage retention | Pass | Firefox retained the selected offline workload, granting Role and live echo Pod across layer switches. The saved scan API returned the same coverage and graph as the scan response. The standard identity returned 257 objects from 13 successful lists, with an empty CronJob list and one NetworkPolicy. The Pod-only identity returned 18 Pods and 12 denied lists. Its NetworkPolicy evidence showed that the full set of policies applying to echo was unknown. |
+| Operator references | Pass | Firefox displayed ordinary edges from two Certificates to their shared ClusterIssuer. It showed an unresolved namespaced Issuer absent from the upload, and a store namespace concern backed by the visible ClusterSecretStore conditions. With temporary synthetic kind resources and a Certificate-only identity, the source remained visible while the ClusterIssuer list was denied. |
+| Severity and framework labels | Pass | Firefox distinguished an evidenced grant, an ordinary relationship, a conditional grant with an unresolved subject, and a coverage gap in the Pod-only scan. The inspector labeled T1609 as potential behavior and T1611 as a relevant condition, displayed the local CIS indicator with its unassessed status and edition scope, and retained critical severity and binding evidence for a finding with an empty framework reference list. |
+| Automated checks | Pass | 166 backend tests, six frontend tests, and the production frontend build passed. API smoke returned five nodes, five edges and ten findings and retrieved the stored scan, graph and findings. |
+
+### Reproduce
+
+The verifiers used the committed `insecure.yaml`, `k8sguard_invalid.yaml`,
+`operator_and_paths.yaml`, `operator_reference_evidence.yaml`, and
+`framework_reference_evidence.yaml` fixtures.
+
+Run from the repository root with the backend virtual environment active
+and the disposable kind lab ready with the echo and ingress policy
+fixtures. The Operator verifier requires the Certificate and ClusterIssuer
+CRD names to be free so it can create and clean up its synthetic fixtures.
+Set `backend_python` to the backend environment's Python executable.
+The run used `/tmp/k8sguard-app.wpwMUk/venv/bin/python`.
+
+```bash
+export PATH="$HOME/.local/k8sguard-runtimes/bin:$PATH"
+backend_python="$(command -v python)"
+(cd k8sguard_initial/backend && "$backend_python" -m pytest tests -q)
+PYTHONPATH=k8sguard_initial/backend "$backend_python" k8sguard_initial/evaluation/ci_smoke.py
+npm --prefix k8sguard_initial/frontend ci --no-audit --no-fund
+npm --prefix k8sguard_initial/frontend test
+npm --prefix k8sguard_initial/frontend run build
+```
+
+Start the production preview and geckodriver in separate terminals.
+The verifiers manage the loopback API on port 8000.
+
+```bash
+(cd k8sguard_initial/frontend && npm exec -- vite preview --host 127.0.0.1 --port 5174 --strictPort)
+geckodriver --host 127.0.0.1 --port 4445
+```
+
+Run the existing verifiers sequentially. They share the preview and
+geckodriver. The evidence directory holds the Firefox captures.
+
+```bash
+set -e
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+evidence_dir="$(mktemp -d /tmp/k8sguard-module-a.XXXXXX)"
+"$backend_python" -u k8sguard_initial/evaluation/verify_scan_coverage.py
+for verifier in verify_cluster_graph verify_finding_severity verify_operator_reference_evidence verify_framework_mappings; do
+  "$backend_python" -u "k8sguard_initial/evaluation/$verifier.py" --screenshots "$evidence_dir/$verifier"
+done
+```
+
+### Supported limits
+
+- The overview represents collected objects. Live base collection covers
+  the 13 allowlisted Kubernetes resource types under the configured
+  identity. Upload coverage describes the submitted manifests. Reference-only
+  graph nodes represent relationships in the visible configuration.
+- The NetworkPolicy inspection reports the selection of echo in the
+  visible fixture. Live traffic enforcement requires separate evidence.
+  Denied, unavailable and incomplete lists constrain what that scan can
+  establish.
+- Operator evidence covers the documented Certificate issuer and
+  ExternalSecret store references. The kind Operator test uses synthetic
+  CRDs and verifies collection and reference handling. Issuance, provider
+  access and reconciliation require separate controller evidence.
+  [Supported Operator reference table](OPERATOR-REFERENCES.md)
+- ATT&CK labels describe potential behavior or relevant conditions.
+  CIS v2.0.1 provides reference context for upstream Kubernetes 1.34 and
+  1.35. The checks are local static indicators and the CIS assessment
+  remains unassessed. The scan reports neither verified numbered controls
+  nor a compliance score. [Framework mapping decisions](FRAMEWORK-MAPPINGS.md)
+
 ## Frontend prototype checkpoint
 
 The browser and report screenshots use implementation
