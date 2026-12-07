@@ -19,6 +19,40 @@
       "scope": "app-ns"
     }
   ],
+  "permission_grants": [
+    {
+      "subject": "ServiceAccount/app-ns/scanning-bot",
+      "binding": "RoleBinding/app-ns/secret-access",
+      "role": "Role/app-ns/secrets-reader",
+      "scope": "app-ns",
+      "api_group": "",
+      "resource": "secrets",
+      "verb": "get",
+      "resource_names": [],
+      "grant_id": "PG-81cb08ef761d28a0",
+      "indicators": [
+        "RBAC_SECRET_READ_PERMISSION"
+      ],
+      "risk_state": "risk",
+      "interpretation": "Static declared authorization, subject to admission and runtime prerequisites."
+    },
+    {
+      "subject": "ServiceAccount/app-ns/scanning-bot",
+      "binding": "RoleBinding/app-ns/secret-access",
+      "role": "Role/app-ns/secrets-reader",
+      "scope": "app-ns",
+      "api_group": "",
+      "resource": "secrets",
+      "verb": "list",
+      "resource_names": [],
+      "grant_id": "PG-cb84d42cc3204043",
+      "indicators": [
+        "RBAC_SECRET_READ_PERMISSION"
+      ],
+      "risk_state": "risk",
+      "interpretation": "Static declared authorization, subject to admission and runtime prerequisites."
+    }
+  ],
   "unresolved_references": [],
   "resources": 7,
   "nodes": [
@@ -26,75 +60,99 @@
       "id": "ServiceAccount/app-ns/scanning-bot",
       "label": "scanning-bot",
       "kind": "ServiceAccount",
-      "namespace": "app-ns"
+      "api_group": "",
+      "namespace": "app-ns",
+      "security_state": "risk",
+      "assessment_ids": [
+        "GA-0002"
+      ],
+      "highest_severity": "high"
     },
     {
       "id": "Role/app-ns/secrets-reader",
       "label": "secrets-reader",
       "kind": "Role",
-      "namespace": "app-ns"
+      "api_group": "rbac.authorization.k8s.io",
+      "namespace": "app-ns",
+      "security_state": "risk",
+      "assessment_ids": [
+        "GA-0001"
+      ],
+      "highest_severity": "high"
     },
     {
       "id": "RoleBinding/app-ns/secret-access",
       "label": "secret-access",
       "kind": "RoleBinding",
-      "namespace": "app-ns"
+      "api_group": "rbac.authorization.k8s.io",
+      "namespace": "app-ns",
+      "security_state": "unassessed",
+      "assessment_ids": []
     },
     {
       "id": "Deployment/app-ns/data-service",
       "label": "data-service",
       "kind": "Deployment",
-      "namespace": "app-ns"
+      "api_group": "apps",
+      "namespace": "app-ns",
+      "security_state": "risk",
+      "assessment_ids": [
+        "GA-0003"
+      ],
+      "highest_severity": "high"
     },
     {
-      "id": "ClusterIssuer/default/org-issuer",
+      "id": "ClusterIssuer/cluster/org-issuer",
       "label": "org-issuer",
       "kind": "ClusterIssuer",
-      "namespace": "default"
+      "api_group": "cert-manager.io",
+      "namespace": "cluster",
+      "security_state": "unassessed",
+      "assessment_ids": []
     },
     {
       "id": "Certificate/app-ns/service-tls",
       "label": "service-tls",
       "kind": "Certificate",
-      "namespace": "app-ns"
+      "api_group": "cert-manager.io",
+      "namespace": "app-ns",
+      "security_state": "unassessed",
+      "assessment_ids": []
     },
     {
       "id": "NetworkPolicy/app-ns/lock-ingress",
       "label": "lock-ingress",
       "kind": "NetworkPolicy",
-      "namespace": "app-ns"
-    },
-    {
-      "id": "ClusterIssuer/cluster/org-issuer"
-    },
-    {
-      "id": "MITRE/T1078",
-      "kind": "MitreTechnique",
-      "label": "T1078: Valid Accounts",
-      "namespace": "framework"
-    },
-    {
-      "id": "MITRE/T1611",
-      "kind": "MitreTechnique",
-      "label": "T1611: Escape to Host",
-      "namespace": "framework"
+      "api_group": "networking.k8s.io",
+      "namespace": "app-ns",
+      "security_state": "unassessed",
+      "assessment_ids": []
     }
   ],
   "edges": [
     {
       "source": "ServiceAccount/app-ns/scanning-bot",
       "target": "RoleBinding/app-ns/secret-access",
-      "relation": "bound_by"
+      "relation": "bound_by",
+      "security_state": "unassessed",
+      "assessment_ids": []
     },
     {
       "source": "RoleBinding/app-ns/secret-access",
       "target": "Role/app-ns/secrets-reader",
-      "relation": "grants_role"
+      "relation": "grants_role",
+      "security_state": "risk",
+      "assessment_ids": [
+        "GA-0002"
+      ],
+      "highest_severity": "high"
     },
     {
       "source": "Deployment/app-ns/data-service",
       "target": "ServiceAccount/app-ns/scanning-bot",
-      "relation": "uses_service_account"
+      "relation": "uses_service_account",
+      "security_state": "unassessed",
+      "assessment_ids": []
     },
     {
       "source": "Certificate/app-ns/service-tls",
@@ -102,21 +160,10 @@
       "relation": "operator_reference",
       "field": "spec.issuerRef",
       "cross_namespace": true,
-      "confidence": "verified_object_reference"
-    },
-    {
-      "source": "Role/app-ns/secrets-reader",
-      "target": "MITRE/T1078",
-      "relation": "potential_attack_technique",
-      "finding_id": "F-001",
-      "semantic_only": true
-    },
-    {
-      "source": "Deployment/app-ns/data-service",
-      "target": "MITRE/T1611",
-      "relation": "potential_attack_technique",
-      "finding_id": "A-0003",
-      "semantic_only": true
+      "confidence": "verified_object_reference",
+      "reference_outcome": "expected",
+      "security_state": "unassessed",
+      "assessment_ids": []
     }
   ],
   "findings": [
@@ -125,26 +172,35 @@
       "rule": "RBAC_SECRET_READ",
       "severity": "high",
       "resource": "Role/app-ns/secrets-reader",
-      "description": "Role can read Kubernetes Secrets",
+      "description": "Role declares broad access to core Kubernetes Secrets",
       "evidence": {
         "kind": "Role",
         "name": "secrets-reader"
       },
-      "mitre_attack": [
-        {
-          "technique_id": "T1078",
-          "name": "Valid Accounts",
-          "tactic": "Privilege Escalation",
-          "relationship": "potential_enabler",
-          "url": "https://attack.mitre.org/techniques/T1078/"
-        }
-      ],
+      "mitre_attack": [],
       "cis_kubernetes": [
         {
-          "topic": "RBAC least privilege / secrets access",
+          "benchmark": "CIS Kubernetes Benchmark",
+          "reference_edition": "2.0.1",
+          "reference_distribution": "Upstream Kubernetes",
+          "reference_versions": [
+            "1.34",
+            "1.35"
+          ],
+          "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
           "benchmark_version": null,
+          "assessment_status": "unassessed",
+          "sources": [
+            "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+            "https://www.cisecurity.org/benchmark/kubernetes"
+          ],
+          "topic": "Kubernetes Secret access",
+          "rationale": "The collected rule allows broad Secret reads within its declared scope.",
+          "limits": "Assessment requires the applicable audit procedure, complete RBAC visibility, and context for required privileges.",
+          "current_upstream_edition": "2.1.0",
           "control_id": null,
-          "status": "candidate_mapping_requires_versioned_review"
+          "mapping_status": "local_static_indicator",
+          "assessment_type": "local_static_indicator_not_cis_compliance"
         }
       ]
     },
@@ -171,7 +227,85 @@
         "resourceNames": []
       },
       "mitre_attack": [],
-      "cis_kubernetes": []
+      "cis_kubernetes": [
+        {
+          "benchmark": "CIS Kubernetes Benchmark",
+          "reference_edition": "2.0.1",
+          "reference_distribution": "Upstream Kubernetes",
+          "reference_versions": [
+            "1.34",
+            "1.35"
+          ],
+          "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "benchmark_version": null,
+          "assessment_status": "unassessed",
+          "sources": [
+            "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+            "https://www.cisecurity.org/benchmark/kubernetes"
+          ],
+          "topic": "Kubernetes Secret access",
+          "rationale": "The collected rule allows broad Secret reads within its declared scope.",
+          "limits": "Assessment requires the applicable audit procedure, complete RBAC visibility, and context for required privileges.",
+          "current_upstream_edition": "2.1.0",
+          "control_id": null,
+          "mapping_status": "local_static_indicator",
+          "assessment_type": "local_static_indicator_not_cis_compliance"
+        }
+      ],
+      "explanation": {
+        "confidence": "configuration_evidence",
+        "severity_reason": "Broad Secret reads can expose sensitive material within the granted scope.",
+        "scope": "app-ns",
+        "sources": [
+          {
+            "object": "RoleBinding/app-ns/secret-access",
+            "field": "roleRef",
+            "observed": true,
+            "value": {
+              "apiGroup": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "name": "secrets-reader"
+            }
+          },
+          {
+            "object": "RoleBinding/app-ns/secret-access",
+            "field": "subjects[0]",
+            "observed": true,
+            "value": {
+              "kind": "ServiceAccount",
+              "namespace": "app-ns",
+              "name": "scanning-bot"
+            }
+          },
+          {
+            "object": "Role/app-ns/secrets-reader",
+            "field": "rules[0]",
+            "observed": true,
+            "value": {
+              "apiGroups": [
+                ""
+              ],
+              "resources": [
+                "secrets"
+              ],
+              "verbs": [
+                "get",
+                "list"
+              ],
+              "resourceNames": []
+            }
+          },
+          {
+            "object": "ServiceAccount/app-ns/scanning-bot",
+            "field": "metadata.name",
+            "observed": true,
+            "value": "scanning-bot"
+          }
+        ],
+        "limits": [
+          "The scan does not establish credential use or actual Secret reads."
+        ]
+      }
     },
     {
       "id": "A-0003",
@@ -183,52 +317,35 @@
         "container": "app"
       },
       "category": "capability",
-      "mitre_attack": [
-        {
-          "technique_id": "T1611",
-          "name": "Escape to Host",
-          "tactic": "Privilege Escalation",
-          "relationship": "potential_enabler",
-          "url": "https://attack.mitre.org/techniques/T1611/"
-        }
-      ],
+      "mitre_attack": [],
       "cis_kubernetes": [
         {
-          "topic": "Pod/container privilege restrictions",
+          "benchmark": "CIS Kubernetes Benchmark",
+          "reference_edition": "2.0.1",
+          "reference_distribution": "Upstream Kubernetes",
+          "reference_versions": [
+            "1.34",
+            "1.35"
+          ],
+          "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
           "benchmark_version": null,
+          "assessment_status": "unassessed",
+          "sources": [
+            "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+            "https://www.cisecurity.org/benchmark/kubernetes"
+          ],
+          "topic": "Container privilege escalation settings",
+          "rationale": "The scanner checks allowPrivilegeEscalation on containers in the snapshot.",
+          "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+          "current_upstream_edition": "2.1.0",
           "control_id": null,
-          "status": "candidate_mapping_requires_versioned_review"
+          "mapping_status": "local_static_indicator",
+          "assessment_type": "local_static_indicator_not_cis_compliance"
         }
       ]
     },
     {
       "id": "A-0004",
-      "rule": "CROSS_SCOPE_OPERATOR_REFERENCE",
-      "severity": "medium",
-      "resource": "Certificate/app-ns/service-tls",
-      "description": "Custom resource references a resource in another scope",
-      "evidence": {
-        "source": "Certificate/app-ns/service-tls",
-        "reference_field": "spec.issuerRef",
-        "kind": "ClusterIssuer",
-        "name": "org-issuer",
-        "target": "ClusterIssuer/cluster/org-issuer",
-        "status": "resolved",
-        "cross_scope": true
-      },
-      "category": "reference",
-      "mitre_attack": [],
-      "cis_kubernetes": [
-        {
-          "topic": "Cross-scope custom resource review",
-          "benchmark_version": null,
-          "control_id": null,
-          "status": "candidate_mapping_requires_versioned_review"
-        }
-      ]
-    },
-    {
-      "id": "A-0005",
       "rule": "NETPOL_DENY_INGRESS",
       "severity": "info",
       "resource": "NetworkPolicy/app-ns/lock-ingress",
@@ -248,14 +365,7 @@
       },
       "category": "network",
       "mitre_attack": [],
-      "cis_kubernetes": [
-        {
-          "topic": "NetworkPolicy segmentation",
-          "benchmark_version": null,
-          "control_id": null,
-          "status": "candidate_mapping_requires_versioned_review"
-        }
-      ]
+      "cis_kubernetes": []
     }
   ],
   "attack_paths": [
@@ -281,23 +391,8 @@
           "secrets"
         ]
       },
-      "mitre_attack": [
-        {
-          "technique_id": "T1078",
-          "name": "Valid Accounts",
-          "tactic": "Privilege Escalation",
-          "relationship": "potential_enabler",
-          "url": "https://attack.mitre.org/techniques/T1078/"
-        }
-      ],
-      "cis_kubernetes": [
-        {
-          "topic": "RBAC least privilege / secrets access",
-          "benchmark_version": null,
-          "control_id": null,
-          "status": "candidate_mapping_requires_versioned_review"
-        }
-      ]
+      "mitre_attack": [],
+      "cis_kubernetes": []
     }
   ],
   "attack_transitions": [
@@ -320,12 +415,36 @@
         "API server reachable and authorization rules applicable",
         "Target Secret exists within the grant scope and meets resourceNames restrictions"
       ],
-      "credential_mount": "not_explicitly_disabled",
+      "credential_mount": "enabled_by_kubernetes_default",
+      "credential_evidence": {
+        "workload": "Deployment/app-ns/data-service",
+        "service_account": "ServiceAccount/app-ns/scanning-bot",
+        "service_account_in_snapshot": true,
+        "pod_automount": null,
+        "service_account_automount": null,
+        "credential_mount": "enabled_by_kubernetes_default",
+        "decision_source": "kubernetes_default",
+        "credentials_observed": false,
+        "explanation": "Configuration permits projected ServiceAccount token mounting; token possession and API access remain unverified."
+      },
+      "explainability": {
+        "configuration_fact": "RBAC permission is granted to ServiceAccount/app-ns/scanning-bot through RoleBinding/app-ns/secret-access and Role/app-ns/secrets-reader.",
+        "hypothesis": "If an attacker controls Deployment/app-ns/data-service and obtains authorized API credentials, this grant may enable: Kubernetes API read of Secret objects.",
+        "unknowns": [
+          "Attacker foothold is hypothetical",
+          "Credentials have not been observed",
+          "API reachability and runtime authorization have not been verified"
+        ],
+        "framework_mappings_are_detection_context_not_proof_of_attack": true
+      },
       "scope": "app-ns",
-      "mitre_technique": "T1078",
+      "mitre_technique": null,
       "evidence": {
         "binding": "RoleBinding/app-ns/secret-access",
         "role": "Role/app-ns/secrets-reader",
+        "apiGroups": [
+          ""
+        ],
         "verbs": [
           "get",
           "list"
@@ -344,13 +463,38 @@
       "resource": "Deployment/app-ns/data-service",
       "container": "app",
       "status": "unknown",
+      "local_result": "unassessed",
       "evidence": {
         "field": "securityContext.privileged",
         "value": null
       },
       "benchmark": "CIS Kubernetes Benchmark",
       "benchmark_version": null,
+      "assessment_status": "unassessed",
       "cis_control_id": null,
+      "control_candidate": {
+        "benchmark": "CIS Kubernetes Benchmark",
+        "reference_edition": "2.0.1",
+        "reference_distribution": "Upstream Kubernetes",
+        "reference_versions": [
+          "1.34",
+          "1.35"
+        ],
+        "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+        "benchmark_version": null,
+        "assessment_status": "unassessed",
+        "sources": [
+          "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "https://www.cisecurity.org/benchmark/kubernetes"
+        ],
+        "topic": "Privileged container settings",
+        "rationale": "The scanner checks the explicit privileged setting on containers in the snapshot.",
+        "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+        "current_upstream_edition": "2.1.0",
+        "control_id": null,
+        "mapping_status": "local_static_indicator",
+        "assessment_type": "local_static_indicator_not_cis_compliance"
+      },
       "assessment_type": "cis_aligned_local_check_not_compliance"
     },
     {
@@ -358,13 +502,38 @@
       "resource": "Deployment/app-ns/data-service",
       "container": "app",
       "status": "fail",
+      "local_result": "indicator_present",
       "evidence": {
         "field": "securityContext.allowPrivilegeEscalation",
         "value": true
       },
       "benchmark": "CIS Kubernetes Benchmark",
       "benchmark_version": null,
+      "assessment_status": "unassessed",
       "cis_control_id": null,
+      "control_candidate": {
+        "benchmark": "CIS Kubernetes Benchmark",
+        "reference_edition": "2.0.1",
+        "reference_distribution": "Upstream Kubernetes",
+        "reference_versions": [
+          "1.34",
+          "1.35"
+        ],
+        "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+        "benchmark_version": null,
+        "assessment_status": "unassessed",
+        "sources": [
+          "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "https://www.cisecurity.org/benchmark/kubernetes"
+        ],
+        "topic": "Container privilege escalation settings",
+        "rationale": "The scanner checks allowPrivilegeEscalation on containers in the snapshot.",
+        "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+        "current_upstream_edition": "2.1.0",
+        "control_id": null,
+        "mapping_status": "local_static_indicator",
+        "assessment_type": "local_static_indicator_not_cis_compliance"
+      },
       "assessment_type": "cis_aligned_local_check_not_compliance"
     },
     {
@@ -372,64 +541,156 @@
       "resource": "Deployment/app-ns/data-service",
       "container": "app",
       "status": "unknown",
+      "local_result": "unassessed",
       "evidence": {
         "field": "securityContext.readOnlyRootFilesystem",
         "value": null
       },
       "benchmark": "CIS Kubernetes Benchmark",
       "benchmark_version": null,
+      "assessment_status": "unassessed",
       "cis_control_id": null,
+      "control_candidate": null,
       "assessment_type": "cis_aligned_local_check_not_compliance"
     },
     {
       "rule_id": "K8SG-CIS-HOSTNETWORK",
       "resource": "Deployment/app-ns/data-service",
       "status": "unknown",
+      "local_result": "unassessed",
       "evidence": {
         "field": "spec.hostNetwork",
         "value": null
       },
       "benchmark": "CIS Kubernetes Benchmark",
       "benchmark_version": null,
+      "assessment_status": "unassessed",
       "cis_control_id": null,
+      "control_candidate": {
+        "benchmark": "CIS Kubernetes Benchmark",
+        "reference_edition": "2.0.1",
+        "reference_distribution": "Upstream Kubernetes",
+        "reference_versions": [
+          "1.34",
+          "1.35"
+        ],
+        "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+        "benchmark_version": null,
+        "assessment_status": "unassessed",
+        "sources": [
+          "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "https://www.cisecurity.org/benchmark/kubernetes"
+        ],
+        "topic": "Host network namespace sharing",
+        "rationale": "The scanner checks the explicit hostNetwork setting in the supplied Pod spec.",
+        "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+        "current_upstream_edition": "2.1.0",
+        "control_id": null,
+        "mapping_status": "local_static_indicator",
+        "assessment_type": "local_static_indicator_not_cis_compliance"
+      },
       "assessment_type": "cis_aligned_local_check_not_compliance"
     },
     {
       "rule_id": "K8SG-CIS-HOSTPID",
       "resource": "Deployment/app-ns/data-service",
       "status": "unknown",
+      "local_result": "unassessed",
       "evidence": {
         "field": "spec.hostPID",
         "value": null
       },
       "benchmark": "CIS Kubernetes Benchmark",
       "benchmark_version": null,
+      "assessment_status": "unassessed",
       "cis_control_id": null,
+      "control_candidate": {
+        "benchmark": "CIS Kubernetes Benchmark",
+        "reference_edition": "2.0.1",
+        "reference_distribution": "Upstream Kubernetes",
+        "reference_versions": [
+          "1.34",
+          "1.35"
+        ],
+        "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+        "benchmark_version": null,
+        "assessment_status": "unassessed",
+        "sources": [
+          "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "https://www.cisecurity.org/benchmark/kubernetes"
+        ],
+        "topic": "Host process namespace sharing",
+        "rationale": "The scanner checks the explicit hostPID setting in the supplied Pod spec.",
+        "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+        "current_upstream_edition": "2.1.0",
+        "control_id": null,
+        "mapping_status": "local_static_indicator",
+        "assessment_type": "local_static_indicator_not_cis_compliance"
+      },
       "assessment_type": "cis_aligned_local_check_not_compliance"
     },
     {
       "rule_id": "K8SG-CIS-HOSTIPC",
       "resource": "Deployment/app-ns/data-service",
       "status": "unknown",
+      "local_result": "unassessed",
       "evidence": {
         "field": "spec.hostIPC",
         "value": null
       },
       "benchmark": "CIS Kubernetes Benchmark",
       "benchmark_version": null,
+      "assessment_status": "unassessed",
       "cis_control_id": null,
+      "control_candidate": {
+        "benchmark": "CIS Kubernetes Benchmark",
+        "reference_edition": "2.0.1",
+        "reference_distribution": "Upstream Kubernetes",
+        "reference_versions": [
+          "1.34",
+          "1.35"
+        ],
+        "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+        "benchmark_version": null,
+        "assessment_status": "unassessed",
+        "sources": [
+          "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "https://www.cisecurity.org/benchmark/kubernetes"
+        ],
+        "topic": "Host IPC namespace sharing",
+        "rationale": "The scanner checks the explicit hostIPC setting in the supplied Pod spec.",
+        "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+        "current_upstream_edition": "2.1.0",
+        "control_id": null,
+        "mapping_status": "local_static_indicator",
+        "assessment_type": "local_static_indicator_not_cis_compliance"
+      },
       "assessment_type": "cis_aligned_local_check_not_compliance"
     }
   ],
   "operator_references": [
     {
       "source": "Certificate/app-ns/service-tls",
+      "source_api_version": "cert-manager.io/v1",
+      "source_namespace": "app-ns",
       "reference_field": "spec.issuerRef",
       "kind": "ClusterIssuer",
       "name": "org-issuer",
+      "target_group": "cert-manager.io",
+      "target_scope": "cluster",
+      "target_namespace": null,
+      "expected_target": "ClusterIssuer/cluster/org-issuer",
       "target": "ClusterIssuer/cluster/org-issuer",
+      "target_api_version": "cert-manager.io/v1",
+      "target_api_versions": [
+        "cert-manager.io/v1"
+      ],
       "status": "resolved",
-      "cross_scope": true
+      "cross_scope": true,
+      "documentation_url": "https://cert-manager.io/docs/usage/certificate/",
+      "outcome": "expected",
+      "target_visibility": "observed",
+      "reason": "The visible target matches the documented reference kind and scope."
     }
   ],
   "network_policies": [
@@ -452,24 +713,233 @@
     "Initial rules only: findings are capabilities, not proven exploit paths.",
     "Offline RBAC only covers explicit ServiceAccount subjects and supplied roles; unresolved references are returned.",
     "Pod-to-pod TCP policy allowance is evaluated for supplied Pods and ports 80/443 only; this does not establish actual connectivity, CNI enforcement or live-cluster reachability.",
-    "Operator references use a finite set of known field names and only confirm targets present in the supplied snapshot.",
-    "Live Kubernetes collection and unrestricted schema-agnostic CRD discovery are not implemented.",
+    "Operator references use documented fields and confirm targets present in the supplied snapshot.",
+    "Resource-specific checks apply to recognized API groups and kinds. Unrestricted schema-agnostic CRD discovery is outside this scanner.",
     "CIS-aligned local checks are not official benchmark control audits; missing values are unknown, not pass.",
     "Conditional attack transitions assume an attacker foothold and usable credentials; they do not prove exploitation.",
-    "MITRE edges indicate potential enabling conditions, not observed attacker behavior or confirmed exploit chains.",
-    "CIS topics are indicative only; choose a benchmark version and verify exact control IDs before claiming compliance."
+    "ATT&CK references describe potential behavior or relevant conditions. Runtime activity remains unobserved.",
+    "CIS assessment remains unassessed. Local indicators describe supplied configuration fields.",
+    "Unassessed edges are not certified safe; red means a rule-supported risk, not proven exploitation.",
+    "An RBAC grant may support multiple subjects; inspect assessment evidence to identify each affected ServiceAccount and scope."
   ],
   "frameworks": {
     "mitre_attack": {
       "matrix": "Enterprise ATT&CK / Containers",
-      "techniques_used": [
-        "T1078",
-        "T1611"
-      ]
+      "techniques_used": []
     },
     "cis_kubernetes": {
+      "benchmark": "CIS Kubernetes Benchmark",
+      "reference_edition": "2.0.1",
+      "reference_distribution": "Upstream Kubernetes",
+      "reference_versions": [
+        "1.34",
+        "1.35"
+      ],
+      "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
       "benchmark_version": null,
-      "status": "topic_crosswalk_only; no control ID or compliance assertion"
+      "assessment_status": "unassessed",
+      "sources": [
+        "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+        "https://www.cisecurity.org/benchmark/kubernetes"
+      ],
+      "latest_upstream_edition": "2.1.0",
+      "status": "local_indicators_only"
+    }
+  },
+  "graph_assessments": [
+    {
+      "id": "GA-0001",
+      "finding_id": "F-001",
+      "rule": "RBAC_SECRET_READ",
+      "severity": "high",
+      "classification": "detected_risky_configuration",
+      "confidence": "configuration_evidence",
+      "target_type": "node",
+      "target": {
+        "id": "Role/app-ns/secrets-reader"
+      },
+      "resource": "Role/app-ns/secrets-reader",
+      "evidence": {
+        "kind": "Role",
+        "name": "secrets-reader"
+      },
+      "permission_grant_ids": [],
+      "description": "Role declares broad access to core Kubernetes Secrets",
+      "mitre_attack": [],
+      "cis_kubernetes": [
+        {
+          "benchmark": "CIS Kubernetes Benchmark",
+          "reference_edition": "2.0.1",
+          "reference_distribution": "Upstream Kubernetes",
+          "reference_versions": [
+            "1.34",
+            "1.35"
+          ],
+          "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "benchmark_version": null,
+          "assessment_status": "unassessed",
+          "sources": [
+            "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+            "https://www.cisecurity.org/benchmark/kubernetes"
+          ],
+          "topic": "Kubernetes Secret access",
+          "rationale": "The collected rule allows broad Secret reads within its declared scope.",
+          "limits": "Assessment requires the applicable audit procedure, complete RBAC visibility, and context for required privileges.",
+          "current_upstream_edition": "2.1.0",
+          "control_id": null,
+          "mapping_status": "local_static_indicator",
+          "assessment_type": "local_static_indicator_not_cis_compliance"
+        }
+      ],
+      "interpretation": "Flagged configuration/capability; not proof of exploitation."
+    },
+    {
+      "id": "GA-0002",
+      "finding_id": "RB-001",
+      "rule": "EFFECTIVE_SECRET_READ",
+      "severity": "high",
+      "classification": "detected_risky_configuration",
+      "confidence": "configuration_evidence",
+      "target_type": "edge",
+      "target": {
+        "source": "RoleBinding/app-ns/secret-access",
+        "target": "Role/app-ns/secrets-reader"
+      },
+      "resource": "ServiceAccount/app-ns/scanning-bot",
+      "evidence": {
+        "binding": "RoleBinding/app-ns/secret-access",
+        "role": "Role/app-ns/secrets-reader",
+        "scope": "app-ns",
+        "apiGroups": [
+          ""
+        ],
+        "resources": [
+          "secrets"
+        ],
+        "verbs": [
+          "get",
+          "list"
+        ],
+        "resourceNames": []
+      },
+      "permission_grant_ids": [
+        "PG-81cb08ef761d28a0",
+        "PG-cb84d42cc3204043"
+      ],
+      "description": "ServiceAccount can read Secrets in the indicated scope",
+      "mitre_attack": [],
+      "cis_kubernetes": [
+        {
+          "benchmark": "CIS Kubernetes Benchmark",
+          "reference_edition": "2.0.1",
+          "reference_distribution": "Upstream Kubernetes",
+          "reference_versions": [
+            "1.34",
+            "1.35"
+          ],
+          "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "benchmark_version": null,
+          "assessment_status": "unassessed",
+          "sources": [
+            "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+            "https://www.cisecurity.org/benchmark/kubernetes"
+          ],
+          "topic": "Kubernetes Secret access",
+          "rationale": "The collected rule allows broad Secret reads within its declared scope.",
+          "limits": "Assessment requires the applicable audit procedure, complete RBAC visibility, and context for required privileges.",
+          "current_upstream_edition": "2.1.0",
+          "control_id": null,
+          "mapping_status": "local_static_indicator",
+          "assessment_type": "local_static_indicator_not_cis_compliance"
+        }
+      ],
+      "interpretation": "Flagged configuration/capability; not proof of exploitation."
+    },
+    {
+      "id": "GA-0003",
+      "finding_id": "A-0003",
+      "rule": "PRIVILEGE_ESCALATION_ALLOWED",
+      "severity": "high",
+      "classification": "detected_risky_configuration",
+      "confidence": "configuration_evidence",
+      "target_type": "node",
+      "target": {
+        "id": "Deployment/app-ns/data-service"
+      },
+      "resource": "Deployment/app-ns/data-service",
+      "evidence": {
+        "container": "app"
+      },
+      "permission_grant_ids": [],
+      "description": "app explicitly allows privilege escalation",
+      "mitre_attack": [],
+      "cis_kubernetes": [
+        {
+          "benchmark": "CIS Kubernetes Benchmark",
+          "reference_edition": "2.0.1",
+          "reference_distribution": "Upstream Kubernetes",
+          "reference_versions": [
+            "1.34",
+            "1.35"
+          ],
+          "reference_scope_url": "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+          "benchmark_version": null,
+          "assessment_status": "unassessed",
+          "sources": [
+            "https://www.cisecurity.org/insights/blog/cis-benchmarks-june-2026-update",
+            "https://www.cisecurity.org/benchmark/kubernetes"
+          ],
+          "topic": "Container privilege escalation settings",
+          "rationale": "The scanner checks allowPrivilegeEscalation on containers in the snapshot.",
+          "limits": "Assessment requires the applicable audit procedure and effective admission policy, including namespace settings and exemptions.",
+          "current_upstream_edition": "2.1.0",
+          "control_id": null,
+          "mapping_status": "local_static_indicator",
+          "assessment_type": "local_static_indicator_not_cis_compliance"
+        }
+      ],
+      "interpretation": "Flagged configuration/capability; not proof of exploitation."
+    }
+  ],
+  "permission_grant_summary": {
+    "total": 2,
+    "flagged": 2,
+    "note": "One record per explicit API-group/resource/verb; wildcard values are not expanded."
+  },
+  "graph_assessment_summary": {
+    "risk": 3,
+    "conditional_review": 0,
+    "assessed_edges": 1,
+    "unassessed_edges": 3
+  },
+  "graph_layout": {
+    "Deployment/app-ns/data-service": {
+      "x": 136.87,
+      "y": 400.0
+    },
+    "Role/app-ns/secrets-reader": {
+      "x": 322.95,
+      "y": 70.31
+    },
+    "RoleBinding/app-ns/secret-access": {
+      "x": 263.29,
+      "y": 176.03
+    },
+    "ServiceAccount/app-ns/scanning-bot": {
+      "x": 196.89,
+      "y": 293.66
+    },
+    "Certificate/app-ns/service-tls": {
+      "x": 575.0,
+      "y": 397.51
+    },
+    "ClusterIssuer/cluster/org-issuer": {
+      "x": 925.0,
+      "y": 72.49
+    },
+    "NetworkPolicy/app-ns/lock-ingress": {
+      "x": 1270.0,
+      "y": 235.0
     }
   }
 }

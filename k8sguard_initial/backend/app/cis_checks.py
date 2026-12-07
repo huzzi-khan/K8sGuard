@@ -6,7 +6,9 @@ applicability and audit procedures are separately verified.
 """
 from __future__ import annotations
 from .module_a import WORKLOADS, oid, pod_spec
-from .cis_catalogue import CHECK_TOPICS, candidate, CURRENT_EDITION
+from .cis_catalogue import BENCHMARK, CHECK_TOPICS, local_indicator
+
+LOCAL_RESULTS = {'unknown': 'unassessed', 'pass': 'indicator_absent', 'fail': 'indicator_present'}
 
 
 def evaluate_static_controls(docs: list[dict]) -> list[dict]:
@@ -24,18 +26,19 @@ def evaluate_static_controls(docs: list[dict]) -> list[dict]:
                                           ('K8SG-CIS-ESCALATION', 'allowPrivilegeEscalation', False),
                                           ('K8SG-CIS-ROOTFS', 'readOnlyRootFilesystem', True)]:
                 observed = sc.get(field)
-                status = 'unknown' if observed is None else ('pass' if observed is expected else 'fail')
+                status = 'unknown' if not isinstance(observed, bool) else ('pass' if observed is expected else 'fail')
                 checks.append({'rule_id': rule, 'resource': target, 'container': name,
-                               'status': status, 'evidence': {'field': f'securityContext.{field}', 'value': observed},
-                               'benchmark': 'CIS Kubernetes Benchmark', 'benchmark_version': None,
-                               'cis_control_id': None, 'control_candidate': candidate(CHECK_TOPICS.get(rule)),
+                               'status': status, 'local_result': LOCAL_RESULTS[status], 'evidence': {'field': f'securityContext.{field}', 'value': observed},
+                               'benchmark': BENCHMARK, 'benchmark_version': None, 'assessment_status': 'unassessed',
+                               'cis_control_id': None, 'control_candidate': local_indicator(CHECK_TOPICS.get(rule)),
                                'assessment_type': 'cis_aligned_local_check_not_compliance'})
         for field in ['hostNetwork', 'hostPID', 'hostIPC']:
             observed = spec.get(field)
+            status = 'unknown' if not isinstance(observed, bool) else ('fail' if observed is True else 'pass')
             checks.append({'rule_id': f'K8SG-CIS-{field.upper()}', 'resource': oid(obj),
-                           'status': 'unknown' if observed is None else ('fail' if observed is True else 'pass'),
+                           'status': status, 'local_result': LOCAL_RESULTS[status],
                            'evidence': {'field': f'spec.{field}', 'value': observed},
-                           'benchmark': 'CIS Kubernetes Benchmark', 'benchmark_version': None,
-                           'cis_control_id': None, 'control_candidate': candidate(CHECK_TOPICS.get(f'K8SG-CIS-{field.upper()}')),
+                           'benchmark': BENCHMARK, 'benchmark_version': None, 'assessment_status': 'unassessed',
+                           'cis_control_id': None, 'control_candidate': local_indicator(CHECK_TOPICS.get(f'K8SG-CIS-{field.upper()}')),
                            'assessment_type': 'cis_aligned_local_check_not_compliance'})
     return checks

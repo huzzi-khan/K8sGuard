@@ -102,6 +102,22 @@ finding. The graph retains the existing assessment fields and uses
 `conditional_review` for a Secret-read finding whose subject or binding
 evidence remains unresolved. See the [rule decisions](FINDING-SEVERITY.md).
 
+## Framework references
+
+`mitre_attack` contains the supported technique ID, source URL, rationale
+and evidence limit. `relationship` is `potential_behavior` or
+`relevant_condition`. An empty list leaves the finding and its severity
+available. Framework graph edges use `semantic_only: true`.
+
+`cis_kubernetes` describes local static indicators and the benchmark
+edition used as reference context. `reference_edition` and
+`reference_distribution` identify that publication's scope.
+`benchmark_version` and `control_id` remain null, and the CIS
+`assessment_status` is `unassessed`. The existing `cis_checks.status`
+reflects only local fields. `local_result` reports
+`indicator_present`, `indicator_absent` or `unassessed`.
+See the [framework decisions and primary sources](FRAMEWORK-MAPPINGS.md).
+
 ## Runtime window and source health
 
 The materialization upload uses the collector's source labels and a half-open
