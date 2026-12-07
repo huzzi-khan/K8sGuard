@@ -44,12 +44,13 @@ Start the production preview and geckodriver in separate terminals.
 The verifiers manage the loopback API on port 8000.
 
 ```bash
-(cd k8sguard_initial/frontend && npm exec -- vite preview --host 127.0.0.1 --port 5174 --strictPort)
+(cd k8sguard_initial/frontend && PATH="$HOME/.local/k8sguard-runtimes/bin:$PATH" npm exec -- vite preview --host 127.0.0.1 --port 5174 --strictPort)
 geckodriver --host 127.0.0.1 --port 4445
 ```
 
-Run the existing verifiers sequentially. They share the preview and
-geckodriver. The evidence directory holds the Firefox captures.
+Run the existing verifiers sequentially in the first terminal. They share
+the preview and geckodriver. The evidence directory holds the Firefox
+captures.
 
 ```bash
 set -e
