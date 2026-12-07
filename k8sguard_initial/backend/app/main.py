@@ -2,12 +2,14 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Header, Request
 import os
 import uuid
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from .scanner import analyze, parse_manifests
 from .runtime_baseline import router as baseline_router
 from .policy_review import router as policy_review_router
 from .lab_policy_actions import router as lab_policy_actions_router
 from .network_review import router as network_review_router
 from .cluster_collect import collection_limitations, collect_snapshot
+from .scan_coverage import manifest_coverage, scan_started_at
 
 app = FastAPI(title="K8sGuard API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"], allow_credentials=False,
@@ -24,14 +26,14 @@ def health():
 
 @app.post("/api/scans/manifests")
 async def upload_manifest(file: UploadFile = File(...)):
+    scanned_at = scan_started_at()
     content = await file.read(2*1024*1024+1)
     try:
         docs = parse_manifests(content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    import uuid
     scan_id = str(uuid.uuid4())
-    result = {"scan_id": scan_id, **analyze(docs)}
+    result = {"scan_id": scan_id, **analyze(docs), "coverage": manifest_coverage(docs, scanned_at)}
     scans[scan_id] = result
     return result
 
@@ -61,16 +63,21 @@ def scan_live_cluster(request: Request, x_local_scan_token: str | None = Header(
         raise HTTPException(status_code=503, detail="K8SGUARD_CONTEXT is not set")
     include_operators = os.environ.get("K8SGUARD_INCLUDE_OPERATORS") == "1"
     try:
-        resources, errors = collect_snapshot(context=context, include_operators=include_operators)
+        snapshot = collect_snapshot(context=context, include_operators=include_operators)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Cluster collection unavailable: {type(exc).__name__}") from exc
-    if not resources:
-        raise HTTPException(status_code=503, detail="No resources collected; check kubeconfig/API access")
-    if len(resources) > 10000:
+    collection = {
+        "source": "live_cluster", "cluster_context": context,
+        "collection_errors": snapshot.errors, "collection_partial": bool(snapshot.errors),
+        "coverage": snapshot.coverage(),
+    }
+    if not snapshot.usable:
+        return JSONResponse(status_code=503, content={
+            "detail": "No resources collected; check kubeconfig/API access", **collection,
+        })
+    if len(snapshot.resources) > 10000:
         raise HTTPException(status_code=413, detail="Too many resources for local scan")
-    result = {"scan_id": str(uuid.uuid4()), **analyze(resources),
-              "source": "live_cluster", "cluster_context": context,
-              "collection_errors": errors, "collection_partial": bool(errors)}
+    result = {"scan_id": str(uuid.uuid4()), **analyze(snapshot.resources), **collection}
     result["limitations"].append(collection_limitations(include_operators))
     scans[result["scan_id"]] = result
     return result

@@ -1,4 +1,5 @@
 """HTTP-level smoke tests for the complete offline scan workflow."""
+from datetime import datetime
 from pathlib import Path
 from fastapi.testclient import TestClient
 from app.main import app, scans
@@ -35,3 +36,38 @@ def test_frontend_origins_allowed():
             'Access-Control-Request-Headers':'content-type'})
         assert response.status_code == 200
         assert response.headers.get('access-control-allow-origin') == origin
+
+
+def test_upload_coverage_reports_input_scope_and_omits_secret_values():
+    manifest = """apiVersion: v1
+kind: Secret
+metadata:
+  name: example
+  namespace: demo
+data:
+  token: cHJpdmF0ZS10b2tlbg==
+stringData:
+  password: private-password
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example
+  namespace: demo
+"""
+    response = client.post('/api/scans/manifests', files={'file': ('fixture.yaml', manifest)})
+    assert response.status_code == 200
+    result = response.json()
+    coverage = result['coverage']
+    assert coverage['source'] == 'manifest_upload'
+    assert coverage['scope'] == 'submitted_manifests'
+    assert 'context' not in coverage
+    assert datetime.fromisoformat(coverage['scanned_at']).utcoffset().total_seconds() == 0
+    assert coverage['resource_types'] == [
+        {'api_version': 'apps/v1', 'kind': 'Deployment', 'status': 'provided', 'count': 1},
+        {'api_version': 'v1', 'kind': 'Secret', 'status': 'provided', 'count': 1},
+    ]
+    saved = client.get('/api/scans/' + result['scan_id'])
+    assert saved.json() == result
+    assert 'private-password' not in saved.text
+    assert 'cHJpdmF0ZS10b2tlbg==' not in saved.text

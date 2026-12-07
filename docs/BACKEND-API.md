@@ -9,8 +9,8 @@ approval and writes are disabled.
 
 | Method and route | Input | Result |
 | --- | --- | --- |
-| `POST /api/scans/manifests` | Multipart `file` | Module A scan and `scan_id`. The graph and findings remain available at `GET /api/scans/{scan_id}/graph` and `/findings`. |
-| `POST /api/scans/live` | `X-Local-Scan-Token` and configured read-only kubeconfig | Scoped scan with `cluster_context`, `collection_errors` and `collection_partial`. |
+| `POST /api/scans/manifests` | Multipart `file` | Module A scan with `scan_id` and `coverage`. The graph and findings remain available at `GET /api/scans/{scan_id}/graph` and `/findings`. |
+| `POST /api/scans/live` | `X-Local-Scan-Token` and configured read-only kubeconfig | Scoped scan with `coverage`, `cluster_context`, `collection_errors` and `collection_partial`. |
 | `POST /api/baselines` | Multipart `file` containing the normalized replay report | Version 1 workload baseline. |
 | `POST /api/baselines/materialize` | Multipart `snapshot` containing the envelope below | Version 1 baseline from persisted live events and a supplied workload metadata snapshot. Also becomes current. |
 | `GET /api/baselines/current` | None | Baseline or JSON `null`. |
@@ -26,6 +26,49 @@ approval and writes are disabled.
 | `POST /api/network-reviews` | Multipart `manifests` containing the Pod/Namespace/policy inventory and `coverage` JSON | `propose` or `defer`, with reasons, evidence, modeled before/after flows and optional manifest/diff. |
 | `GET /api/network-reviews/{review_id}` | Stored review ID | NetworkPolicy review artifact. |
 | `POST /api/network-reviews/{review_id}/admission` | Stored review ID | Separate dry-run create verdict from the verified kind API. |
+
+## Scan coverage
+
+The full scan response, saved scan at `GET /api/scans/{scan_id}` and JSON
+export include `coverage`. `scanned_at` is the scan start in UTC. The
+live source is `live_cluster`, with the configured kubeconfig `context`
+and `scope: "cluster"`. Each row identifies a requested built-in or
+optional Operator type by `resource` (Kubernetes plural), `kind` and
+`api_version`. The row's scope is `all_namespaces` for namespaced
+resources or `cluster` for cluster-scoped resources. Lists are read
+sequentially and may reflect different points in time.
+
+| Live status | Meaning |
+| --- | --- |
+| `read` | A complete list response was received. A count of zero means the list was empty. |
+| `denied` | The API returned HTTP 401 or 403. The count of zero describes what the collector received. |
+| `unavailable` | The API, endpoint or supported versions could not provide a list. |
+| `incomplete` | A list had missing or malformed entries or indicated another page. The count includes the usable items retained for analysis. |
+| `not_requested` | The optional Operator collector was disabled. |
+
+For attempted lists, `api_version` is the last version tried. For
+disabled types, it is the preferred version. `collection_errors` retains
+its text warnings and `collection_partial` is true for denied, unavailable
+or incomplete lists. A successful empty list can produce a usable scan with
+zero objects. If collection produced zero objects and zero complete lists,
+the live API returns 503 with its existing `detail` and the available
+collection metadata. Client setup failures return 503 with `detail`.
+
+The manifest upload source is `manifest_upload`, with
+`scope: "submitted_manifests"` and no context. Each row reports one
+`api_version` and `kind` present in the upload, with status `provided`
+and a count of supplied documents. An upload establishes only what was
+supplied. The live collector does not list Secret objects. Coverage and
+exports contain no Kubernetes or local scan tokens or Secret values.
+The graph, findings and legacy scan fields remain available to existing
+consumers. The CLI export retains its top-level `source:
+"live_cluster_snapshot"` and uses the same coverage object as the API.
+
+For example, in the kind lab, the standard scanner reads the
+`echo-ingress` NetworkPolicy and can inspect which supplied Pods match it.
+The Pod-only scanner still shows the echo Pod, while its NetworkPolicy row
+says `denied`. That scan leaves the administrator without evidence about
+which policies select the Pod.
 
 ## Runtime window and source health
 
