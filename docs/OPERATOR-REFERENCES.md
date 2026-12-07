@@ -32,3 +32,27 @@ evidence. External issuer APIs, per-item store overrides, nested
 references and lookalike fields in other resource types are outside this
 checkpoint. The live collector does not retain provider configuration,
 Secret values, external keys or controller status.
+
+## Firefox verification
+
+| Case | Evidence |
+| --- | --- |
+| Shared ClusterIssuer | [Expected relationship](screenshots/operator-reference-evidence/shared-issuer.png) shows Certificates in two namespaces referring to one cluster-scoped issuer. Both edges stay ordinary in Findings. |
+| Missing Issuer | [Unresolved target](screenshots/operator-reference-evidence/unresolved-target.png) shows the expected Issuer in the Certificate's namespace and the limits of the uploaded snapshot. |
+| Store namespace restriction | [Configuration concern](screenshots/operator-reference-evidence/store-namespace-concern.png) shows the ExternalSecret namespace and the visible store condition that excludes it. |
+| Restricted live collection | [List denied](screenshots/operator-reference-evidence/restricted-target.png) shows the collected Certificate and an unresolved ClusterIssuer. The lab verifier confirms the fixture issuer exists using the separate setup identity. |
+
+Build the frontend and start the preview and geckodriver using the
+[cluster graph verification commands](../lab/verification.md#cluster-graph-in-firefox).
+From the repository root with the backend environment active and the named
+disposable kind lab running, run:
+
+```bash
+PATH="$PWD/lab/milestone-0/.tools/bin:$PATH" PYTHONPATH=k8sguard_initial/backend \
+  python -u k8sguard_initial/evaluation/verify_operator_reference_evidence.py --screenshots "$(mktemp -d)"
+```
+
+The verifier requires the Certificate and ClusterIssuer CRD names to be
+free. It creates temporary synthetic CRDs without an Operator controller.
+The scan identity can list Certificates only. The script cleans up the
+test resources and scoped credentials at exit.
