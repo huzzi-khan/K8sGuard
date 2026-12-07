@@ -18,3 +18,23 @@ The graph uses the scan coverage report for resource-type visibility and
 identifies unresolved objects separately. A coverage gap carries no severity
 and does not count as a finding. Uploaded manifests bound both the evidence
 and the inventory. ATT&CK and CIS mappings are outside this checkpoint.
+
+## Firefox verification
+
+| Case | Evidence |
+| --- | --- |
+| Evidenced broad Secret read | [High-risk grant](screenshots/finding-severity/high-risk-grant.png) shows the scope, binding fields and Role rule behind the red edge. |
+| Ordinary relationship | [Workload service account](screenshots/finding-severity/ordinary-relationship.png) shows a reference with no finding attached. |
+| Unresolved ServiceAccount | [Conditional grant](screenshots/finding-severity/conditional-grant.png) shows the same high severity with conditional confidence and an amber edge. |
+| Unreadable RBAC lists | [Coverage gap](screenshots/finding-severity/coverage-gap.png) shows echo in the Pod-only kind scan. The denied lists prevent a conclusion about broad Secret-read grants. |
+
+The verifier also checks the exact privileged field on the existing
+offline Pod fixture. Run the frontend preview and geckodriver as described
+in the [cluster graph verification](../lab/verification.md#cluster-graph-in-firefox).
+With the named disposable kind lab running and the backend environment
+active, run from the repository root:
+
+```bash
+PATH="$PWD/lab/milestone-0/.tools/bin:$PATH" PYTHONPATH=k8sguard_initial/backend \
+  python -u k8sguard_initial/evaluation/verify_finding_severity.py --screenshots "$(mktemp -d)"
+```
