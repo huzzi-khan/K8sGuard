@@ -41,7 +41,7 @@ def main():
         return post('/execute/sync', {'script': script, 'args': values})
 
     def upload(path):
-        control = post('/element', {'using': 'css selector', 'value': '.runtime-baseline input[type=file]'})
+        control = post('/element', {'using': 'css selector', 'value': '.runtime-baseline input[name=replay]'})
         post('/element/' + next(iter(control.values())) + '/value', {'text': str(path.resolve())})
 
     def assert_counts(expected):

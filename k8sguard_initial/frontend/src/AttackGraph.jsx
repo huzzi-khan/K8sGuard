@@ -1,3 +1,4 @@
+import {workloadTarget} from './workloadEvidence.js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {sourceObjects} from './ScanFindings.jsx';
@@ -54,7 +55,7 @@ function PageControls({page, count, onChange}) {
   </div>;
 }
 
-export default function AttackGraph({scan, focusTarget, isSample}) {
+export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline}) {
   const {
     nodes, edges, coverage, findings = [], permission_grants: grants = [], effective_permissions: rules = [],
     graph_assessments: assessments = [], operator_references: references = [], network_policies: policies = [],
@@ -95,6 +96,7 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
   const nearby = useMemo(() => workload ? workloadNeighborhood(workload, outgoing, incoming) : null,
     [workload, outgoing, incoming]);
   const chosen = selection?.type === 'node' ? nodeIndex.get(selection.id) : null;
+  const runtimeTarget = !isSample && workloadTarget(scan, chosen);
   const chosenEdge = selection?.type === 'edge' ? edgeIndex.get(selection.id) : null;
   const related = chosen ? [...(outgoing.get(chosen.id) || []), ...(incoming.get(chosen.id) || [])] : [];
   const subjects = new Set(chosen && isWorkload(chosen) ? (outgoing.get(chosen.id) || [])
@@ -265,6 +267,8 @@ export default function AttackGraph({scan, focusTarget, isSample}) {
           <h2>{name(chosen)}</h2>
           <span className="hg-pill">{kind(chosen)} · {groupLabel(groupOf(chosen))}</span>
           <code className="hg-object-id">{chosen.id}</code>
+          {runtimeTarget && <button type="button" className="hg-action"
+            onClick={() => onOpenBaseline(runtimeTarget, chosen.id, activeFinding?.id)}>Open workload runtime evidence</button>}
           {!collected(chosen, isSample) && <p>Reference only. This object was outside the collected inventory.</p>}
         </div>}
         {chosenEdge && <div className="hg-selection">

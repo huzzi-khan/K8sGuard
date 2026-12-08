@@ -28,6 +28,27 @@ def test_invalid_yaml_rejected():
 def test_missing_scan_is_404():
     assert client.get('/api/scans/missing-id').status_code == 404
 
+def test_saved_graph_keeps_native_workload_uids_when_collected():
+    manifest = """apiVersion: v1
+kind: Pod
+metadata: {name: reader, namespace: demo, uid: reader-uid}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: uploaded-job, namespace: demo}
+---
+apiVersion: example.test/v1
+kind: Pod
+metadata: {name: custom, namespace: demo, uid: custom-uid}
+"""
+    response = client.post('/api/scans/manifests', files={'file': ('workloads.yaml', manifest)})
+    assert response.status_code == 200, response.text
+    graph = client.get(f"/api/scans/{response.json()['scan_id']}/graph").json()
+    nodes = {node['id']: node for node in graph['nodes']}
+    assert nodes['Pod/demo/reader']['uid'] == 'reader-uid'
+    assert 'uid' not in nodes['Job/demo/uploaded-job']
+    assert 'uid' not in nodes['Pod.example.test/demo/custom']
+
 def test_frontend_origins_allowed():
     for origin in ('http://localhost:5173', 'http://127.0.0.1:5173'):
         response = client.options('/api/scans/manifests', headers={

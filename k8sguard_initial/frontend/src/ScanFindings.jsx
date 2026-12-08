@@ -1,3 +1,4 @@
+import {workloadTarget} from './workloadEvidence.js';
 import React from 'react';
 import {Status, words} from './ReviewUI.jsx';
 import FrameworkReferences from './FrameworkReferences.jsx';
@@ -24,11 +25,12 @@ export function CollectionWarnings({scan}) {
   </section>;
 }
 
-export default function ScanFindings({scan, selectedId, onSelect, onOpenGraph, onOpenScans}) {
+export default function ScanFindings({scan, selectedId, onSelect, onOpenGraph, onOpenBaseline, onOpenScans}) {
   const rows = scan?.findings || [];
   const selected = rows.find(row => row.id === selectedId) || rows[0];
   const objects = selected ? sourceObjects(selected) : [];
-  const ids = new Set(scan?.nodes.map(node => node.id));
+  const nodes = new Map(scan?.nodes.map(node => [node.id, node]));
+  const runtimeTargets = objects.map(id => workloadTarget(scan, nodes.get(id))).filter(Boolean);
   return <div className="review-workbench scan-findings">
     <CollectionWarnings scan={scan}/>
     {!selected ? <section className="console-card pr-empty">
@@ -56,11 +58,16 @@ export default function ScanFindings({scan, selectedId, onSelect, onOpenGraph, o
         <div className="pr-tab-content">
           <section><h3>Source Kubernetes objects</h3>
             {objects.length ? <ul className="pr-object-list">{objects.map(id => <li key={id}>
-              {ids.has(id) ? <button className="btn-outline" onClick={() => onOpenGraph(id, selected.id)}>
+              {nodes.has(id) ? <button className="btn-outline" onClick={() => onOpenGraph(id, selected.id)}>
                 <code>{id}</code> <span>↗</span>
               </button> : <><code>{id}</code><small> · Graph node unavailable</small></>}
             </li>)}</ul> : <p>No object reference in this finding.</p>}
           </section>
+          {runtimeTargets.map(target => <section key={target.uid || JSON.stringify(target)}>
+            <button className="btn-outline" onClick={() => onOpenBaseline(target)}>
+              Open runtime evidence for {target.kind} {target.namespace}/{target.name}
+            </button>
+          </section>)}
           {selected.evidence && <section><h3>Collected evidence</h3><pre className="pr-diff" tabIndex={0}><code>{JSON.stringify(selected.evidence, null, 2)}</code></pre></section>}
           <section>
             <h3>Framework references</h3>

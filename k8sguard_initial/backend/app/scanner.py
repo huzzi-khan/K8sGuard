@@ -50,8 +50,13 @@ def analyze(docs: list[dict[str, Any]], *, coverage: dict | None = None) -> dict
                          "resource": identity(obj), "description": description,
                          "evidence": {"kind": obj["kind"], "name": obj["metadata"]["name"], **evidence}})
     for obj in docs:
-        g.add_node(identity(obj), label=obj["metadata"]["name"], kind=obj["kind"],
+        node_id = identity(obj)
+        g.add_node(node_id, label=obj["metadata"]["name"], kind=obj["kind"],
                    api_group=api_group(obj), namespace=resource_namespace(obj))
+        uid = obj["metadata"].get("uid")
+        if (obj["kind"] in {"Pod", "Job", "CronJob"} and native_kind(obj)
+                and isinstance(uid, str) and uid):
+            g.nodes[node_id]["uid"] = uid
     supported = [obj for obj in docs if native_kind(obj)]
     for o in supported:
         node = identity(o)

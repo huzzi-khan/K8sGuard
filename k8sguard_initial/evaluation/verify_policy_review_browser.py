@@ -174,7 +174,7 @@ def main():
         assert js("return !document.querySelector('.pr-table')")
         js("document.querySelector('.pr-input-heading button').click()")
         wait_for(lambda: js("return document.querySelector('.runtime-baseline')?.textContent.includes('No baseline loaded')"), 'runtime baseline controls')
-        upload('.runtime-baseline input[type=file]', 'baseline.json')
+        upload('.runtime-baseline input[name=replay]', 'baseline.json')
         wait_for(lambda: js("return !!document.querySelector('.baseline-workload')"), 'imported baseline')
         navigate('Policy Review')
         wait_for(lambda: js("return document.querySelector('.policy-review')?.textContent.includes('No policy review loaded')"), 'policy review controls')
@@ -226,7 +226,7 @@ def main():
         report['audit']['coverage'].update(ingestion_status='reading', capture_gaps=1)
         (inputs / 'baseline-with-gap.json').write_text(json.dumps(report))
         navigate('Runtime Baseline')
-        upload('.runtime-baseline input[type=file]', 'baseline-with-gap.json')
+        upload('.runtime-baseline input[name=replay]', 'baseline-with-gap.json')
         wait_for(lambda: requests.get('http://127.0.0.1:8000/api/baselines/current', timeout=3)
                  .json()['audit_coverage'].get('capture_gaps') == 1,
                  'imported baseline with a collector gap')

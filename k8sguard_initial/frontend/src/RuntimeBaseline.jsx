@@ -1,6 +1,7 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {ObservationWindow, Status, requestJson, words} from './ReviewUI.jsx';
+import {matchWorkload} from './workloadEvidence.js';
 import './runtime-baseline.scss';
 
 function EvidenceList({items, empty, render}) {
@@ -11,13 +12,21 @@ function Attribution({value}) {
   return <span className="baseline-detail">{value.status} · {value.reason.replaceAll('_', ' ')}</span>;
 }
 
-function AuditItem({row}) {
+function AuditItem({row, linked = false}) {
   const {event, attribution, counts_as_permission_use: counted} = row;
+  const identity = [attribution.pod, attribution.job, attribution.cronjob].filter(Boolean);
+  const outcome = event.outcome === 'denied' ? 'Denied attempt'
+    : event.outcome === 'unknown' ? 'Outcome unknown'
+    : linked && counted ? 'Confirmed use' : 'Allowed request';
   return <li>
     <strong>{[event.verb, event.resource, event.subresource, event.name].filter(Boolean).join(' / ') || 'API request'}</strong>
-    <span>{event.outcome}{event.status_code ? ` · HTTP ${event.status_code}` : ''}{counted ? ' · counted as permission use' : ''}</span>
+    <span>{outcome}{event.status_code ? ` · HTTP ${event.status_code}` : ''}</span>
     <small>{event.username || 'Identity unavailable'} · {event.timestamp}</small>
-    <Attribution value={attribution}/>
+    <small>{event.api_group === '' ? 'Core API' : event.api_group || 'API group unavailable'} · {event.namespace || 'No namespace recorded'}</small>
+    {identity.map(item => <small key={item.uid}>{item.kind} {item.namespace}/{item.name} · UID {item.uid}</small>)}
+    {linked && attribution.reason === 'no_controller'
+      ? <span className="baseline-detail">Pod UID verified · no controller</span>
+      : <Attribution value={attribution}/>}
   </li>;
 }
 
@@ -30,6 +39,20 @@ function FalcoItem({event}) {
     <Attribution value={event.attribution}/>
     {!!event.missing_fields.length && <span className="warning-line">Missing fields · {event.missing_fields.join(', ')}</span>}
   </li>;
+}
+
+function ScheduleEvidence({scheduling}) {
+  const schedule = scheduling.configuration;
+  const opportunities = schedule?.scheduled_opportunities || [];
+  const runs = scheduling.observed_runs;
+  return <>
+    {schedule && <p><code>{schedule.schedule}</code> · {schedule.time_zone || 'Time zone unavailable'}{schedule.suspended_at_capture ? ' · suspended at capture' : ''}</p>}
+    {schedule && schedule.opportunity_status !== 'evaluated' && <p className="warning-line">{schedule.opportunity_status.replaceAll('_', ' ')}</p>}
+    <EvidenceList items={opportunities} empty="No scheduled opportunities recorded."
+      render={slot => <li key={slot.time}><strong>{slot.time}</strong><span>{slot.run_observed ? 'Matching run observed' : 'No matching run observed'}</span></li>}/>
+    <EvidenceList items={runs} empty="No retained Job start in this window."
+      render={run => <li key={run.job.uid}><strong>{run.job.name}</strong><span>Started {run.started_at}</span></li>}/>
+  </>;
 }
 
 function WorkloadEvidence({entry}) {
@@ -51,16 +74,10 @@ function WorkloadEvidence({entry}) {
     </dl>
     <div className="baseline-sections">
       <section className="console-card"><h3>API audit</h3>
-        <EvidenceList items={entry.audit} empty="No attributed API requests in this window."
-          render={row => <AuditItem key={row.event.audit_id + row.event.stage} row={row}/>}/>
+        <AuditList items={entry.audit} linked empty="No attributed API requests in this window."/>
       </section>
       <section className="console-card"><h3>Scheduling</h3>
-        {schedule && <p><code>{schedule.schedule}</code> · {schedule.time_zone || 'Time zone unavailable'}{schedule.suspended_at_capture ? ' · suspended at capture' : ''}</p>}
-        {schedule && schedule.opportunity_status !== 'evaluated' && <p className="warning-line">{schedule.opportunity_status.replaceAll('_', ' ')}</p>}
-        <EvidenceList items={opportunities} empty="No scheduled opportunities recorded."
-          render={slot => <li key={slot.time}><strong>{slot.time}</strong><span>{slot.run_observed ? 'Matching run observed' : 'No matching run observed'}</span></li>}/>
-        <EvidenceList items={runs} empty="No retained Job start in this window."
-          render={run => <li key={run.job.uid}><strong>{run.job.name}</strong><span>Started {run.started_at}</span></li>}/>
+        <ScheduleEvidence scheduling={entry.scheduling}/>
       </section>
       <section className="console-card"><h3>Processes</h3>
         <EvidenceList items={entry.process} empty="No attributed process alerts in this window."
@@ -72,6 +89,51 @@ function WorkloadEvidence({entry}) {
       </section>
     </div>
   </div>;
+}
+
+function AuditList({items, linked, empty}) {
+  return <EvidenceList items={items} empty={empty}
+    render={row => <AuditItem key={row.event.audit_id + row.event.stage} row={row} linked={linked}/>}/>;
+}
+
+function LinkedWorkload({report, target}) {
+  const match = matchWorkload(report, target);
+  return <section className="console-card pr-inputs linked-workload" aria-label="Workload runtime evidence">
+    <p>Scan UID {target.uid ? <code>{target.uid}</code> : 'unavailable'}</p>
+    {match.entry ? <p><strong>Workload UID matched.</strong> Evidence describes this workload’s activity in the window.</p>
+      : !target.uid ? <p className="warning-line">Uncertain workload match. The scan has no UID to verify this identity.</p>
+      : match.candidates.length ? <p className="warning-line">Uncertain workload match. A same-name workload has a different UID.</p>
+      : <p>No matching workload entry in this window. The baseline can omit workloads with no retained observations.</p>}
+    {!match.entry && match.candidates.map(({workload}) => <p key={workload.uid}>Baseline candidate UID <code>{workload.uid}</code></p>)}
+    {match.confirmed ? <p>Confirmed uses {match.confirmed} · Denied attempts {match.denied}</p>
+      : <p>Unobserved use in attributed audit evidence · Denied attempts {match.denied}</p>}
+    <p>Missing observations, denied attempts and uncertain attribution cannot justify tightening access.</p>
+    <a href="#runtime-source-health">Inspect source health and coverage</a>
+    {match.entry && <>
+      {match.entry.workload.kind !== 'CronJob' && <div>
+        <h3>Non-CronJob API activity</h3>
+        <AuditList items={match.nonScheduled} linked empty="No attributed non-CronJob API requests."/>
+      </div>}
+      {match.entry.workload.kind === 'CronJob' && <div>
+        <h3>API activity attributed to the CronJob</h3>
+        <AuditList items={match.scheduled} linked empty="No attributed CronJob API requests."/>
+      </div>}
+      <div>
+        <h3>Scheduling</h3>
+        <ScheduleEvidence scheduling={match.entry.scheduling}/>
+      </div>
+      <div><h3>Processes</h3><EvidenceList items={match.process} empty="No attributed process alerts in this window."
+        render={(event, i) => <FalcoItem key={i} event={event}/>}/></div>
+      <div><h3>TCP connections</h3><EvidenceList items={match.tcp} empty="No attributed TCP alerts in this window."
+        render={(event, i) => <FalcoItem key={i} event={event}/>}/></div>
+    </>}
+    <div>
+      <h3>Uncertain attribution</h3>
+      <AuditList items={match.uncertainAudit} empty="No unresolved audit requests associated with this identity in the retained evidence."/>
+      <EvidenceList items={match.uncertainFalco} empty="No unresolved Falco alerts associated with this identity in the retained evidence."
+        render={(event, i) => <FalcoItem key={i} event={event}/>}/>
+    </div>
+  </section>;
 }
 
 const measures = [
@@ -179,7 +241,7 @@ function Comparison({route, snapshots}) {
 
 const signed = value => value > 0 ? `+${value}` : value;
 
-export default function RuntimeBaseline({api}) {
+export default function RuntimeBaseline({api, target, onReturn}) {
   const route = `${api}/api/baselines`;
   const [report, setReport] = useState(null);
   const [selection, setSelection] = useState('');
@@ -189,6 +251,11 @@ export default function RuntimeBaseline({api}) {
   const [snapshots, setSnapshots] = useState(null);
   const [historyError, setHistoryError] = useState(null);
   const [reload, setReload] = useState(0);
+  const linkedHeading = useRef(null);
+
+  useEffect(() => {
+    if (target) linkedHeading.current?.focus();
+  }, [target]);
 
   function load(data, id = '') {
     setReport(data);
@@ -248,12 +315,36 @@ export default function RuntimeBaseline({api}) {
 
   const selected = report?.workloads.find(row => row.workload.uid === selection);
   const disabled = historyError?.status === 503;
+  const baselineEvidence = report && (
+    <section className="console-card pr-inputs">
+      <div className="pr-inspector-title"><h2>Baseline evidence</h2><Status>{browsed ? 'Retained snapshot' : 'Current baseline'}</Status></div>
+      <dl className="baseline-source">
+        <div><dt>Observation window</dt><dd><ObservationWindow window={report.observation_window}/></dd></div>
+        {target && <><div><dt>Audit source</dt><dd><code>{report.audit_source}</code></dd></div>
+          <div><dt>Falco source</dt><dd><code>{report.falco_source}</code></dd></div></>}
+        <div><dt>Metadata snapshot</dt><dd>{report.snapshot_captured_at} · {words(report.snapshot_coverage)}</dd></div>
+      </dl>
+      {!target && (report.workloads.length ? <label>Workload
+        <select name="workload" value={selection} onChange={event => setSelection(event.target.value)}>
+          {report.workloads.map(({workload}) => <option value={workload.uid} key={workload.uid}>{workload.kind} · {workload.namespace}/{workload.name}</option>)}
+        </select>
+      </label> : <p>No workload evidence in this report.</p>)}
+    </section>
+  );
   return <div className="review-workbench runtime-baseline">
+    {target && <section className="console-card pr-inputs">
+      <div className="pr-inspector-title">
+        <h2 ref={linkedHeading} tabIndex={-1}>Runtime evidence for {target.kind} {target.namespace}/{target.name}</h2>
+        <button className="btn-outline" onClick={onReturn}>Return to {target.returnPage}</button>
+      </div>
+    </section>}
+    {target && baselineEvidence}
+    {target && report && <LinkedWorkload report={report} target={target}/>}
     <section className="console-card pr-inputs" aria-labelledby="baseline-inputs">
       <h2 id="baseline-inputs">Baseline inputs</h2>
       <div className="runtime-input-grid">
-        <label>Import replay report<input name="replay" type="file" accept=".json,application/json" onChange={uploadEvent => upload(uploadEvent, false)} disabled={loading}/></label>
         <label>Materialize live evidence<input name="snapshot" type="file" accept=".json,application/json" onChange={uploadEvent => upload(uploadEvent, true)} disabled={loading || disabled}/></label>
+        <label>Import replay report<input name="replay" type="file" accept=".json,application/json" onChange={uploadEvent => upload(uploadEvent, false)} disabled={loading}/></label>
       </div>
       {disabled && <p className="pr-muted">Persistent evidence storage is disabled. Replay import is available for this session.</p>}
       {loading && <p role="status">Loading runtime baseline…</p>}
@@ -283,32 +374,22 @@ export default function RuntimeBaseline({api}) {
         </Tabs.Content>
       </Tabs.Root>
     </section>
-    {report && <section className="console-card pr-inputs">
-      <div className="pr-inspector-title"><h2>Baseline evidence</h2><Status>{browsed ? 'Retained snapshot' : 'Current baseline'}</Status></div>
-      <dl className="baseline-source">
-        <div><dt>Observation window</dt><dd><ObservationWindow window={report.observation_window}/></dd></div>
-        <div><dt>Metadata snapshot</dt><dd>{report.snapshot_captured_at} · {words(report.snapshot_coverage)}</dd></div>
-      </dl>
-      {report.workloads.length ? <label>Workload
-        <select name="workload" value={selection} onChange={event => setSelection(event.target.value)}>
-          {report.workloads.map(({workload}) => <option value={workload.uid} key={workload.uid}>{workload.kind} · {workload.namespace}/{workload.name}</option>)}
-        </select>
-      </label> : <p>No workload evidence in this report.</p>}
-    </section>}
-    {selected && <WorkloadEvidence entry={selected}/>}
-    {report && <section className="console-card pr-inputs">
+    {!target && baselineEvidence}
+    {!target && selected && <WorkloadEvidence entry={selected}/>}
+    {report && <section className="console-card pr-inputs" id="runtime-source-health">
       <h2>Source health and attribution</h2>
       <div className="runtime-health-grid">
         <SourceHealth title="Kubernetes audit" source={report.audit_source} coverage={report.audit_coverage}/>
         <SourceHealth title="Falco" source={report.falco_source} coverage={report.falco_coverage}/>
       </div>
       <ul>{report.coverage_limits.map(limit => <li key={limit}>{limit}</li>)}</ul>
-      <h3>Unattributed API requests</h3>
-      <EvidenceList items={report.unattributed_audit} empty="No unattributed API requests in this report."
-        render={row => <AuditItem key={row.event.audit_id + row.event.stage} row={row}/>}/>
-      <h3>Unattributed Falco alerts</h3>
-      <EvidenceList items={report.unattributed_falco} empty="No unattributed Falco alerts in this report."
-        render={(event, i) => <FalcoItem key={i} event={event}/>}/>
+      {!target && <>
+        <h3>Unattributed API requests</h3>
+        <AuditList items={report.unattributed_audit} empty="No unattributed API requests in this report."/>
+        <h3>Unattributed Falco alerts</h3>
+        <EvidenceList items={report.unattributed_falco} empty="No unattributed Falco alerts in this report."
+          render={(event, i) => <FalcoItem key={i} event={event}/>}/>
+      </>}
     </section>}
   </div>;
 }
