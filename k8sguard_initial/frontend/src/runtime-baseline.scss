@@ -17,6 +17,11 @@
   }
 
   .baseline-workload { display: grid; gap: 12px; }
+
+  .linked-workload > div {
+    border-top: 1px solid var(--pr-line);
+    padding-top: 12px;
+  }
   .baseline-counts {
     margin: 0;
     > div { background: #fff; border: 1px solid #dce4ec; border-radius: 8px; padding: 10px 14px; }

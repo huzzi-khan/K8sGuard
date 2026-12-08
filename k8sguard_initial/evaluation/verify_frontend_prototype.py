@@ -193,7 +193,7 @@ def live_scan(browser, token, partial):
     print(f'PASS Firefox scoped live scan ({"partial warnings" if partial else "full fixture access"})')
 
 
-def prepare_snapshots(directory):
+def prepare_runtime_snapshots(directory):
     fixture = APP / 'fixtures' / 'runtime_baseline_synthetic.json'
     report = json.loads(fixture.read_text())
     pattern = re.compile(r'^\d{4}-\d{2}-\d{2}T')
@@ -215,6 +215,10 @@ def prepare_snapshots(directory):
     observed['workloads'][0]['process_observations'] = 0
     (directory / 'reference.json').write_text(json.dumps(reference))
     (directory / 'observed.json').write_text(json.dumps(observed))
+
+
+def prepare_snapshots(directory):
+    prepare_runtime_snapshots(directory)
     declaration = json.loads((directory / 'network-coverage.json').read_text())
     declaration['source'] = 'unconfirmed-falco-source'
     (directory / 'network-deferred.json').write_text(json.dumps(declaration))

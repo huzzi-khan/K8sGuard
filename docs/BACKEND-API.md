@@ -152,6 +152,27 @@ requests, process alerts and TCP connects are separate counters.
 An absent run or lower event count in a comparison can reflect capture
 limits, workload turnover or an incomplete metadata snapshot.
 
+### Open workload evidence from a scan
+
+Module A's graph exposes `uid` on native Pod, Job and CronJob nodes when
+their collected metadata supplies it. The graph endpoint and scan export
+carry the same optional field. From a supported workload or its finding,
+open runtime evidence to read `GET /api/baselines/current`. Materialize
+live evidence from the collector and a workload snapshot, or import a
+normalized replay report. The existing API also lets operators browse
+and compare retained windows.
+
+The link matches kind, namespace, name and UID. It shows evidence at the
+workload identity retained by the baseline, which can roll a scheduled
+Pod and Job up to their CronJob. Missing or changed UIDs leave same-name
+candidates unverified. Related requests without a verified workload link
+stay visible under uncertain attribution, including requests made with
+a shared ServiceAccount. Successful attributed uses and denied attempts
+are displayed separately from unobserved use. CronJob attribution and
+observed scheduled runs retain their separate evidence. Capture gaps,
+missing observations and ambiguous attribution provide no basis for
+tightening access.
+
 ## RBAC review and controlled changes
 
 A recommendation carries `decision` (`retain`, `propose_removal` or

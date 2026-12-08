@@ -1,5 +1,36 @@
 # K8sGuard status
 
+## Workload runtime evidence checkpoint
+
+The Module A graph and finding inspectors open Module B's current
+baseline for native Pods, Jobs and CronJobs. The link uses the workload
+UID together with kind, namespace and name. A manifest without a UID or
+a workload recreated under the same name leaves the candidate unverified.
+The runtime view shows the window, audit and Falco sources, confirmed
+uses, denied attempts and unresolved attribution. Scheduled runs and
+their evidence remain distinct from ordinary workload activity.
+
+The Firefox verifier uses two benign kind Pods sharing one
+ServiceAccount with a named ConfigMap GET grant. It exercises an allowed
+Pod-bound request, a denied Pod-bound request, and an allowed request
+without a Pod identity. It also omits the observed Pod from a second
+metadata snapshot to verify unobserved use and unresolved attribution.
+The synthetic replay exercises the CronJob link and a saved-window
+comparison with a coverage gap.
+
+With the production preview and geckodriver running as described below,
+run the following from the repository root against the existing kind lab
+and an active backend virtual environment.
+
+```bash
+export PATH="$PWD/lab/milestone-0/.tools/bin:$PATH"
+export PYTHONPATH=k8sguard_initial/backend
+python k8sguard_initial/evaluation/verify_workload_evidence.py
+```
+
+Missing observations and ambiguous attribution do not justify tightening
+access. The evidence view introduces no new input to Policy Review.
+
 ## Verified Module A administrator workflows
 
 Verified on 2026-12-08 from clean `main` at
