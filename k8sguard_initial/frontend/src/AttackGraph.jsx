@@ -16,13 +16,6 @@ const LAYERS = [
   ['topology', 'Topology'], ['access', 'Access'], ['network', 'Network'],
   ['operators', 'Operator references'], ['findings', 'Findings'], ['coverage', 'Coverage'],
 ];
-const LAYER_PROMPTS = {
-  topology: 'Expand a namespace or the cluster-scoped group to inspect its resources and relationships.',
-  access: 'Select a workload, service account, binding or role to inspect its grants.',
-  operators: 'Select an object to inspect its Operator references, including unresolved targets.',
-  findings: 'Select a resource or relationship to inspect its findings and supporting evidence.',
-};
-const PAGE_SIZE = 12;
 const words = value => value.replaceAll('_', ' ');
 
 function GroupButton({id, nodes, onOpen}) {
@@ -47,26 +40,20 @@ function matchingRules(rules, grant) {
     JSON.stringify(rule.resourceNames || []) === JSON.stringify(grant.resource_names || []));
 }
 
-function PageControls({page, count, onChange}) {
-  return count > PAGE_SIZE && <div className="hg-pages" aria-label="Resource pages">
-    <span>{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, count)} of {count} objects</span>
-    <button type="button" disabled={page === 0} onClick={() => onChange(page - 1)}>Previous</button>
-    <button type="button" disabled={(page + 1) * PAGE_SIZE >= count} onClick={() => onChange(page + 1)}>Next</button>
-  </div>;
-}
-
-export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline}) {
+export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline, analysisSummary}) {
   const {
     nodes, edges, coverage, findings = [], permission_grants: grants = [], effective_permissions: rules = [],
     graph_assessments: assessments = [], operator_references: references = [], network_policies: policies = [],
     attack_paths: paths = [], attack_transitions: transitions = [],
   } = scan;
   const [layer, setLayer] = useState('topology');
-  const [group, setGroup] = useState(null);
+  const [group, setGroup] = useState(() => {
+    const demo = nodes.find(node => node.id.split('/')[1] === 'fyp-demo' && collected(node, isSample));
+    return demo ? groupOf(demo) : null;
+  });
   const [workload, setWorkload] = useState(null);
   const [selection, setSelection] = useState(null);
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
   const [pathIndex, setPathIndex] = useState('');
   const heading = useRef(null);
   const inspector = useRef(null);
@@ -138,7 +125,7 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
           relation(edge) !== 'selects_pod';
   }
 
-  const diagramNodes = new Map(detailNodes.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(node => [node.id, node]));
+  const diagramNodes = new Map(detailNodes.map(node => [node.id, node]));
   const anchors = chosenEdge ? [chosenEdge.source, chosenEdge.target]
     : chosen ? [chosen.id, ...related.filter(inLayer).map(edge => edge.source === chosen.id ? edge.target : edge.source)] : [];
   for (const id of (query ? [] : anchors).filter(id => !diagramNodes.has(id)).slice(0, 4)) {
@@ -151,7 +138,7 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
     setGroup(id);
     setWorkload(null);
     setSearch('');
-    setPage(0);
+
     setSelection(null);
   }
 
@@ -159,13 +146,12 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
     setSelection({type: 'node', id: node.id});
     if (!reveal) return;
     const targetGroup = groupOf(node);
-    const members = nearby?.has(node.id) ? detailNodes : groups.get(targetGroup) || [];
     if (!nearby?.has(node.id)) {
       setWorkload(null);
       setGroup(targetGroup);
     }
     setSearch('');
-    setPage(Math.floor(Math.max(0, members.findIndex(member => member.id === node.id)) / PAGE_SIZE));
+
   }
 
   function objectLink(id) {
@@ -180,11 +166,10 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
     const node = nodeIndex.get(edge?.source || focusTarget.id);
     if (!node) return;
     const targetGroup = groupOf(node);
-    const members = groups.get(targetGroup) || [];
     setGroup(targetGroup);
     setWorkload(null);
     setSearch('');
-    setPage(Math.floor(Math.max(0, members.findIndex(member => member.id === node.id)) / PAGE_SIZE));
+
     setSelection(edge ? {type: 'edge', id: edgeKey(edge)} : {type: 'node', id: node.id});
     setLayer('findings');
     focusPending.current = true;
@@ -213,7 +198,7 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
     setGroup(groupOf(chosen));
     setWorkload(chosen.id);
     setSearch('');
-    setPage(0);
+
   }
 
   return <Tabs.Root className="hybrid-graph" value={layer} onValueChange={changeLayer}>
@@ -225,12 +210,16 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
         <input type="search" value={search} placeholder="Name, kind or ID" onChange={event => {
           setSearch(event.target.value);
           setWorkload(null);
-          setPage(0);
+          setSelection(null);
+
         }}/>
       </label>
     </header>
-    <Tabs.Content value={layer} className="hg-body">
-      <section className="hg-main" aria-label="Kubernetes graph inventory">
+    <Tabs.Content value={layer} className={`hg-body${chosen || chosenEdge ? ' has-inspector' : ''}`}>
+      {layer === 'coverage' && !chosen && !chosenEdge && <section className="hg-scan-coverage" aria-label="Scan coverage">
+        <CoverageEvidence coverage={coverage} warnings={scan.collection_errors}/>
+      </section>}
+      {(layer !== 'coverage' || chosen || chosenEdge) && <section className="hg-main" aria-label="Kubernetes graph inventory">
         {group || query ? <>
           <div className="hg-breadcrumb">
             <button type="button" onClick={() => openGroup(null)}>Inventory overview</button>
@@ -241,12 +230,11 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
             <h2 ref={heading} tabIndex={-1}>{query ? 'Search results' : workload ? `${name(nodeIndex.get(workload))} relationships` : groupLabel(group)}</h2>
             <span>{detailNodes.length} {workload ? 'graph nodes' : detailNodes.length === 1 ? 'object' : 'objects'}</span>
           </div>
-          {diagramNodes.size ? <GraphDiagram key={JSON.stringify([group, workload, page, query])}
+          {diagramNodes.size ? <GraphDiagram key={JSON.stringify([group, workload, query])}
             nodes={[...diagramNodes.values()]} edges={visibleEdges} layer={layer} selection={selection}
             findingNodes={findingNodes} isSample={isSample}
             onNode={openNode} onEdge={edge => setSelection({type: 'edge', id: edgeKey(edge)})}/>
             : <p className="hg-empty">{query ? 'No visible objects match this search.' : 'This group has no visible objects.'}</p>}
-          <PageControls page={page} count={detailNodes.length} onChange={setPage}/>
         </> : <div className="hg-inventory">
           <div className="hg-detail-heading">
             <h2 ref={heading} tabIndex={-1}>Visible inventory</h2>
@@ -259,10 +247,13 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
               <GroupButton key={id} id={id} nodes={members} onOpen={openGroup}/>)}
           </div> : <p>No namespaces are visible in this scan.</p>}
         </div>}
-      </section>
+      </section>}
 
-      <aside className="hg-inspector" ref={inspector} tabIndex={-1} aria-label="Graph evidence inspector">
-        <header><strong>Evidence inspector</strong></header>
+      {(chosen || chosenEdge) && <aside className="hg-inspector" ref={inspector} tabIndex={-1} aria-label="Graph evidence inspector">
+        <header>
+          <strong>Evidence inspector</strong>
+          <button type="button" className="hg-close" onClick={() => setSelection(null)}>Close</button>
+        </header>
         {chosen && <div className="hg-selection">
           <h2>{name(chosen)}</h2>
           <span className="hg-pill">{kind(chosen)} · {groupLabel(groupOf(chosen))}</span>
@@ -278,11 +269,9 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
               <b>Target</b>{objectLink(chosenEdge.target)}</div>}
         </div>}
         {layer === 'coverage' ? <CoverageEvidence coverage={coverage} warnings={scan.collection_errors} selectedKind={chosen && kind(chosen)}/> : <>
-          {!chosen && !chosenEdge && LAYER_PROMPTS[layer] && <p className="hg-prompt">{LAYER_PROMPTS[layer]}</p>}
+
           {layer === 'topology' && <>
-            {!chosen && !chosenEdge && <button type="button" className="hg-coverage-link" onClick={() => changeLayer('coverage')}>
-              {scan.collection_partial ? 'Partial scan · Inspect coverage' : 'Inspect scan coverage'}
-            </button>}
+
             {chosen && isWorkload(chosen) && <button type="button" className="hg-action"
               aria-pressed={workload === chosen.id} onClick={expandWorkload}>Expand workload</button>}
             {chosen && !!related.length && <><h3>Relationships</h3><div className="hg-link-stack">
@@ -348,7 +337,8 @@ export default function AttackGraph({scan, focusTarget, isSample, onOpenBaseline
             </>}
           </>}
         </>}
-      </aside>
+      </aside>}
+      {layer === 'findings' && analysisSummary}
     </Tabs.Content>
   </Tabs.Root>;
 }
