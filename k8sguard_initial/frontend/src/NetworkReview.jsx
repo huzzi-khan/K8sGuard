@@ -1,11 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import {ObservationWindow, Status, UnifiedDiff, requestJson, words} from './ReviewUI.jsx';
+import {ReviewCount, ReviewInputs, Status, UnifiedDiff, requestJson, words} from './ReviewUI.jsx';
 
 const reasons = {
   verified_required_connections_and_declared_peer_inventory: 'Falco verified the required connections, and the declared peer inventory supports the change.',
   flow_source_window_or_snapshot_unverified: 'The baseline source, observation window, or workload snapshot could not be confirmed.',
-  flow_capture_has_visible_gaps: 'Falco evidence has collection, attribution, or completeness gaps. Inspect the matching baseline for source health.',
+  flow_capture_has_visible_gaps: 'Falco evidence has collection, attribution, or completeness gaps.',
   duplicate_manifest_identity: 'The inventory contains duplicate Kubernetes object identities.',
   unsupported_ingress_inventory: 'Use a supported inventory of Pods, Namespaces, and NetworkPolicies.',
   peer_inventory_is_incomplete_or_unsupported: 'The declared peer inventory does not match the same-namespace Pods in the snapshot.',
@@ -47,26 +47,29 @@ function FlowEvidence({review}) {
   </>;
 }
 
-function Reachability({model}) {
-  return <section>
-    <h3>Modeled connectivity</h3>
-    {model.length ? <div className="pr-table-scroll"><table className="pr-table">
-      <caption className="pr-visually-hidden">Modeled connectivity before and after the proposed ingress policy</caption>
-      <thead><tr><th scope="col">Peer and destination</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-      <tbody>{model.map(({source_uid, required, before, after}) => <tr key={source_uid}>
-        <th scope="row"><code>{before.source}</code><small>→ {before.target} · {required ? 'Required' : 'Unnecessary'}</small></th>
-        {[before, after].map((row, i) => <td key={i}>
-          <Status tone={tones[row.policy_result]}>{labels[row.policy_result] || words(row.policy_result)}</Status>
-          <small>Egress {direction(row.source_egress)} · ingress {direction(row.destination_ingress)}</small>
-        </td>)}
-      </tr>)}</tbody>
-    </table></div> : <p>The review did not reach before-and-after modeling.</p>}
-    <p className="pr-muted">The model evaluates the supplied policies and Pod selectors. Live connectivity is checked separately.</p>
-  </section>;
+function resourceName(id) {
+  return id?.split('/').at(-1) || 'Unknown pod';
 }
 
-function direction(allowed) {
-  return allowed === true ? 'allowed' : allowed === false ? 'denied' : 'unknown';
+function Reachability({model}) {
+  return <section className="pr-connectivity" aria-labelledby="connectivity-heading">
+    <h3 id="connectivity-heading">Modeled connectivity</h3>
+    {model.length ? <>
+      <div className="pr-connectivity-destination"><span>Destination</span>
+        <strong>{resourceName(model[0].before.target)}</strong></div>
+      <ul className="pr-peer-list">
+        {model.map(({source_uid, required, before, after}) => <li key={source_uid}>
+          <div><strong>{resourceName(before.source)}</strong><small>{required ? 'Required peer' : 'Unnecessary peer'}</small></div>
+          <div className="pr-peer-states">
+            <div><span>Before</span><Status tone={tones[before.policy_result]}>{labels[before.policy_result] || words(before.policy_result)}</Status></div>
+            <span aria-hidden="true">→</span>
+            <div><span>After</span><Status tone={tones[after.policy_result]}>{labels[after.policy_result] || words(after.policy_result)}</Status></div>
+          </div>
+        </li>)}
+      </ul>
+      <p className="pr-muted">Modeled from the supplied pod selectors and policies. Live connectivity is checked separately.</p>
+    </> : <p>No connectivity model for this review.</p>}
+  </section>;
 }
 
 export default function NetworkReview({api, reviewId, onReviewed, onOpenBaseline}) {
@@ -76,6 +79,7 @@ export default function NetworkReview({api, reviewId, onReviewed, onOpenBaseline
   const [error, setError] = useState('');
   const [verdict, setVerdict] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [inputsOpen, setInputsOpen] = useState(false);
   const route = `${api}/api/network-reviews`;
 
   useEffect(() => {
@@ -97,6 +101,7 @@ export default function NetworkReview({api, reviewId, onReviewed, onOpenBaseline
     try {
       const result = await requestJson(route, {method: 'POST', body});
       setReview(result);
+      setInputsOpen(false);
       setVerdict(null);
       onReviewed(result.review_id);
     } catch (error) {
@@ -118,26 +123,25 @@ export default function NetworkReview({api, reviewId, onReviewed, onOpenBaseline
   }
 
   return <div className="review-workbench network-review">
-    <section className="console-card pr-inputs" aria-labelledby="network-inputs" aria-busy={busy}>
-      <div className="pr-input-heading"><h2 id="network-inputs">Review inputs</h2><button type="button" className="text-link" onClick={onOpenBaseline}>Open Runtime Baseline →</button></div>
-      <form onSubmit={generate}>
-        <label>Pod and policy inventory <input name="manifests" type="file" accept=".yaml,.yml,.json" required disabled={busy}/></label>
-        <label>Flow coverage declaration <input name="coverage" type="file" accept=".json" required disabled={busy}/></label>
-        <button className="btn-primary" disabled={busy || checking}>Review ingress</button>
-      </form>
-      {review && <div className="pr-review-meta"><strong>Review window</strong><ObservationWindow window={review.observation_window}/></div>}
-    </section>
+    <ReviewInputs id="network-review-inputs" review={review} open={inputsOpen} busy={busy}
+      onToggle={() => setInputsOpen(open => !open)} onOpenBaseline={onOpenBaseline} onSubmit={generate}>
+      <label>Pod and policy inventory <input name="manifests" type="file" accept=".yaml,.yml,.json" required disabled={busy}/></label>
+      <label>Flow coverage declaration <input name="coverage" type="file" accept=".json" required disabled={busy}/></label>
+      <button className="btn-primary" disabled={busy || checking}>Review ingress</button>
+    </ReviewInputs>
     {busy && <p role="status" className="pr-feedback">Loading NetworkPolicy review…</p>}
     {error && <p role="alert" className="error pr-feedback">{error}</p>}
-    {!busy && !review && <section className="console-card pr-empty">
-      <h2>No NetworkPolicy review loaded</h2><p>Load a Runtime Baseline and provide the matching Pod inventory and flow coverage declaration.</p>
-    </section>}
     {review && <div className="pr-review-grid">
       <section className="console-card pr-inspector" aria-labelledby="network-model">
         <header><div className="pr-inspector-title"><h2 id="network-model">Ingress recommendation</h2>
           <Status tone={review.decision === 'propose' ? 'propose_removal' : 'defer'}>{review.decision === 'propose' ? 'Propose' : 'Defer'}</Status>
         </div><p className="pr-muted"><code>{review.coverage.namespace}</code> · {review.coverage.protocol} {review.coverage.port} · ingress</p></header>
         <div className="pr-tab-content">
+          <div className="pr-count-grid pr-network-counts">
+            <ReviewCount label="Verified flows" count={review.observed_connections.length} tone="retain"/>
+            <ReviewCount label="Required peers" count={review.coverage.required_peer_uids.length} tone="propose_removal"/>
+            <ReviewCount label="Unnecessary peers" count={review.coverage.unnecessary_peer_uids.length} tone="defer"/>
+          </div>
           <section className={review.decision === 'defer' ? 'pr-notice' : ''}>
             <h3>{review.decision === 'defer' ? 'Reason for deferral' : 'Decision rationale'}</h3>
             <ul className="pr-reasons">{review.reasons.map(reason => <li key={reason}>{reasons[reason] || words(reason)}</li>)}</ul>
@@ -167,8 +171,8 @@ export default function NetworkReview({api, reviewId, onReviewed, onOpenBaseline
                 </div><button className="btn-outline" disabled={checking || busy} onClick={validate}>Validate in kind lab</button>
               </> : <p>No proposed NetworkPolicy to validate.</p>}</li>
               <li><h3>Independent lab connectivity</h3><Status>{review.live_connectivity === 'unverified' ? 'Unverified for this review' : words(review.live_connectivity)}</Status>
-                <p>Calico connectivity probes run independently of the dry run.</p>
-                <a href="https://github.com/huzzi-khan/K8sGuard/blob/main/lab/milestone-0/README.md#verify-backend-acceptance-in-kind">Lab connectivity check</a>
+
+                <a className="btn-outline pr-lab-link" href="https://github.com/huzzi-khan/K8sGuard/blob/main/lab/milestone-0/README.md#verify-backend-acceptance-in-kind">Lab connectivity check</a>
               </li>
             </ol>
           </Tabs.Content>

@@ -43,3 +43,25 @@ export function UnifiedDiff({text, label}) {
       })}
     </code></pre>;
 }
+
+export function ReviewInputs({id, review, open, onToggle, busy, onOpenBaseline, onSubmit, children}) {
+  return <section className="console-card pr-compact-inputs" aria-label="Review inputs" aria-busy={busy}>
+    <div className="pr-compact-heading">
+      {review ? <div className="pr-compact-window"><strong>Review window</strong>
+        <ObservationWindow window={review.observation_window}/></div> : <h2>Start a review</h2>}
+      <div className="pr-compact-actions">
+        {onOpenBaseline && <button type="button" className="btn-outline" onClick={onOpenBaseline}>Runtime Baseline</button>}
+        {review && <button type="button" className="btn-outline" aria-controls={id} aria-expanded={open}
+          onClick={onToggle}>{open ? 'Hide inputs' : 'New review'}</button>}
+      </div>
+    </div>
+    <form id={id} className="pr-compact-form" hidden={Boolean(review) && !open} onSubmit={onSubmit}>{children}</form>
+  </section>;
+}
+
+export function ReviewCount({label, count, tone, selected, onClick}) {
+  const content = <><strong>{count}</strong><span>{label}</span></>;
+  return onClick
+    ? <button type="button" className="pr-count" data-tone={tone} aria-pressed={selected} onClick={onClick}>{content}</button>
+    : <div className="pr-count" data-tone={tone}>{content}</div>;
+}

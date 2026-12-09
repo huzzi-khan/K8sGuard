@@ -189,7 +189,7 @@ export function OperatorReferenceEvidence({reference, objectLink, onOpenCoverage
     </section>}
     <p>The reference documents configuration. Controller activity remains unverified.</p>
     <div className="hg-operator-actions">
-      {ref.documentation_url && <a href={ref.documentation_url} target="_blank" rel="noreferrer">Operator documentation</a>}
+      {ref.documentation_url && <a className="btn-outline hg-doc-button" href={ref.documentation_url} target="_blank" rel="noreferrer">Operator documentation</a>}
       {outcome === 'unresolved' && <button type="button" className="hg-coverage-link" onClick={onOpenCoverage}>View scan coverage</button>}
     </div>
   </article>;

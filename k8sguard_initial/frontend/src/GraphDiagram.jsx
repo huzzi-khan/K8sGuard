@@ -42,18 +42,20 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
     observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
-  const columnLimit = layer === 'operators' && nodes.length <= 6 ? 2 : 4;
-  const columns = Math.max(1, Math.min(columnLimit, nodes.length, Math.floor(width / 148)));
-  const height = Math.max(280, Math.ceil(nodes.length / columns) * 115 + 54);
+  const targetColumns = layer === 'operators' && nodes.length <= 6 ? 2 : Math.ceil(Math.sqrt(nodes.length * 1.4));
+  const columns = Math.max(1, Math.min(targetColumns, nodes.length, Math.max(2, Math.floor(width / 148))));
+  const layoutWidth = Math.max(width, columns * 148);
+  const rows = Math.ceil(nodes.length / columns);
+  const height = Math.max(240, rows * 105 + 48);
   const coords = new Map(nodes.map((node, i) => [
-    node.id, {x: width * ((i % columns) + .5) / columns, y: Math.floor(i / columns) * 115 + 85},
+    node.id, {x: layoutWidth * ((i % columns) + .5) / columns, y: Math.floor(i / columns) * 105 + 66},
   ]));
   const color = COLORS[layer] || COLORS.topology;
   const findingsLayer = layer === 'findings';
   function zoom(multiplier) {
     setCamera(previous => {
       const k = Math.max(.65, Math.min(2.5, previous.k * multiplier));
-      return {x: width / 2 + (previous.x - width / 2) * k / previous.k,
+      return {x: layoutWidth / 2 + (previous.x - layoutWidth / 2) * k / previous.k,
         y: height / 2 + (previous.y - height / 2) * k / previous.k, k};
     });
   }
@@ -62,16 +64,17 @@ export default function GraphDiagram({nodes, edges, layer, selection, onNode, on
     <div className="hg-zoom">
       <button type="button" aria-label="Zoom in" onClick={() => zoom(1.25)}>+</button>
       <button type="button" aria-label="Zoom out" onClick={() => zoom(.8)}>−</button>
-      <button type="button" onClick={() => setCamera({x: 0, y: 0, k: 1})}>Reset view</button>
+      <button type="button" onClick={() => setCamera({x: 0, y: 0, k: 1})}>Fit view</button>
     </div>
-    <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-label="Kubernetes resource relationships"
+    <svg viewBox={`0 0 ${layoutWidth} ${height}`} width={layoutWidth} height={height} aria-label="Kubernetes resource relationships"
       onPointerDown={event => {
         if (event.target !== event.currentTarget || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = {x: event.clientX - camera.x, y: event.clientY - camera.y};
+        const scale = event.currentTarget.getScreenCTM()?.a || 1;
+        drag.current = {x: event.clientX / scale - camera.x, y: event.clientY / scale - camera.y, scale};
       }}
       onPointerMove={event => {
-        if (drag.current) setCamera({...camera, x: event.clientX - drag.current.x, y: event.clientY - drag.current.y});
+        if (drag.current) setCamera({...camera, x: event.clientX / drag.current.scale - drag.current.x, y: event.clientY / drag.current.scale - drag.current.y});
       }}
       onLostPointerCapture={() => { drag.current = null; }}>
       <defs>{Object.entries({default: color, ...HIGHLIGHTS}).map(([state, stroke]) =>

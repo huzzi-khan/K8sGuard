@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import {ObservationWindow, Status, UnifiedDiff} from './ReviewUI.jsx';
+import {ReviewCount, ReviewInputs, Status, UnifiedDiff} from './ReviewUI.jsx';
 
 const decisions = {propose_removal: 'Propose removal', defer: 'Defer', retain: 'Retain'};
 const filters = [['all', 'All'], ['propose_removal', 'Propose'], ['defer', 'Defer'], ['retain', 'Retain']];
@@ -60,17 +60,13 @@ function Evidence({row, review}) {
       </ul>
     </section>
     <section>
-      <h3>Observation window</h3>
-      <ObservationWindow window={review.observation_window}/>
-      <dl className="pr-evidence">
-        <div><dt>Audit source</dt><dd><code>{review.audit_source}</code></dd></div>
-        <div><dt>Named read coverage</dt><dd>{evidence.coverage === 'declared_for_exact_scope' ? 'Declared for this scope' : 'Unconfirmed'}</dd></div>
-        <div><dt>Matching API reads</dt><dd>{evidence.observed_use_ids.length}</dd></div>
-        <div><dt>Matching denied attempts</dt><dd>{evidence.denied_request_ids.length}</dd></div>
-        {signals?.schedule_coverage && <div><dt>Scheduled runs observed</dt><dd>{signals.schedule_coverage.slots_with_retained_run} of {signals.schedule_coverage.nominal_slots} slots</dd></div>}
-        {signals?.permission_coverage && <div><dt>Modeled grants exercised</dt><dd>{signals.permission_coverage.exercised_grants} of {signals.permission_coverage.modeled_grants}</dd></div>}
-      </dl>
-      {evidence.coverage_basis && <p>{evidence.coverage_basis}</p>}
+      <h3>Observed activity</h3>
+      <div className="pr-count-grid">
+        <ReviewCount label="Matching API reads" count={evidence.observed_use_ids.length} tone="retain"/>
+        <ReviewCount label="Denied attempts" count={evidence.denied_request_ids.length} tone="defer"/>
+        {signals?.schedule_coverage && <ReviewCount label="Scheduled runs observed"
+          count={`${signals.schedule_coverage.slots_with_retained_run}/${signals.schedule_coverage.nominal_slots}`} tone="propose_removal"/>}
+      </div>
       {(warnings.length > 0 || unavailable || evidence.ambiguous_audit_ids?.length > 0 || evidence.incomplete_audit_ids?.length > 0) &&
         <div className="pr-notice">
           <strong>Evidence gaps</strong>
@@ -81,7 +77,16 @@ function Evidence({row, review}) {
             {evidence.incomplete_audit_ids?.length > 0 && <li>Incomplete events for this grant ({evidence.incomplete_audit_ids.length})</li>}
           </ul>
         </div>}
-      {audit.cluster_capture_completeness === 'unknown' && <p className="pr-muted">Cluster capture completeness is unknown.</p>}
+      <details className="pr-disclosure">
+        <summary>Audit coverage and scope</summary>
+        <dl className="pr-evidence">
+          <div><dt>Audit source</dt><dd><code>{review.audit_source}</code></dd></div>
+          <div><dt>Named read coverage</dt><dd>{evidence.coverage === 'declared_for_exact_scope' ? 'Declared for this scope' : 'Unconfirmed'}</dd></div>
+          {signals?.permission_coverage && <div><dt>Modeled grants exercised</dt><dd>{signals.permission_coverage.exercised_grants} of {signals.permission_coverage.modeled_grants}</dd></div>}
+        </dl>
+        {evidence.coverage_basis && <p>{evidence.coverage_basis}</p>}
+        {audit.cluster_capture_completeness === 'unknown' && <p className="pr-muted">Cluster capture completeness is unknown.</p>}
+      </details>
     </section>
   </>;
 }
@@ -117,11 +122,7 @@ function Validation({proposal, outcome, checking, disabled, onValidate}) {
         <button type="button" className="btn-outline" disabled={disabled} onClick={onValidate}>Validate in kind lab</button>
       </> : <p>No proposed change to send for dry-run admission.</p>}
     </li>
-    <li>
-      <h3>Live verification</h3>
-      <Status>Not available in this review</Status>
-      <p>Workload access results are recorded separately after an approved lab apply or rollback.</p>
-    </li>
+    <li><h3>Live verification</h3><p>Server dry run checks admission only.</p></li>
   </ol>;
 }
 
@@ -133,12 +134,18 @@ function Inspector({row, review, outcome, checking, disabled, onValidate}) {
         <h2 id="policy-grant-heading">{displayName(grant)}</h2>
         <Status tone={row.decision}>{decisions[row.decision]}</Status>
       </div>
-      <p className="pr-muted"><code>{grant.role}</code> through <code>{grant.binding}</code></p>
-      <dl className="pr-assessment">
-        <div><dt>Risk of retaining</dt><dd>{words(row.risk_of_retaining.level)}</dd></div>
-        <div><dt>Change confidence</dt><dd>{confidence[row.change_confidence] || words(row.change_confidence)}</dd></div>
-      </dl>
-      <p className="pr-risk-reason">{row.risk_of_retaining.reason}</p>
+      <p className="pr-muted">{grant.verb} {grant.resource} · {grant.scope}</p>
+      <details className="pr-disclosure">
+        <summary>Grant details</summary>
+        <dl className="pr-evidence">
+          <div><dt>Service account</dt><dd><code>{grant.subject}</code></dd></div>
+          <div><dt>Role</dt><dd><code>{grant.role}</code></dd></div>
+          <div><dt>Binding</dt><dd><code>{grant.binding}</code></dd></div>
+          <div><dt>Risk of retaining</dt><dd>{words(row.risk_of_retaining.level)}</dd></div>
+          <div><dt>Change confidence</dt><dd>{confidence[row.change_confidence] || words(row.change_confidence)}</dd></div>
+        </dl>
+        <p>{row.risk_of_retaining.reason}</p>
+      </details>
     </header>
     <Tabs.Root defaultValue="evidence">
       <Tabs.List className="pr-tabs" aria-label="Recommendation details">
@@ -164,31 +171,21 @@ function Queue({rows, selected, onSelect, filter, onFilter}) {
   return <section className="console-card pr-queue" aria-labelledby="policy-queue-heading">
     <header className="pr-queue-header">
       <h2 id="policy-queue-heading">Recommendations</h2>
-      <div className="pr-filters" role="group" aria-label="Filter recommendations by decision">
-        {filters.map(([value, label]) => <button type="button" key={value} aria-pressed={filter === value}
-          onClick={() => onFilter(value)}>{label}<span>{value === 'all' ? rows.length : counts[value] ?? 0}</span></button>)}
+      <div className="pr-count-grid pr-decision-filters" role="group" aria-label="Filter recommendations by decision">
+        {filters.map(([value, label]) => <ReviewCount key={value} label={label} tone={value}
+          count={value === 'all' ? rows.length : counts[value] ?? 0}
+          selected={filter === value} onClick={() => onFilter(value)}/>)}
       </div>
     </header>
-    {visible.length ? <div className="pr-table-scroll">
-      <table className="pr-table">
-        <caption className="pr-visually-hidden">RBAC recommendation queue</caption>
-        <thead><tr><th scope="col">Grant</th><th scope="col">Decision</th><th scope="col">Risk</th><th scope="col">Confidence</th></tr></thead>
-        <tbody>{visible.map(row => <tr key={row.grant.grant_id} data-decision={row.decision}
-          data-selected={selected === row.grant.grant_id}>
-          <th scope="row">
-            <button type="button" className="pr-grant" aria-controls="policy-inspector"
-              aria-pressed={selected === row.grant.grant_id} onClick={() => onSelect(row.grant.grant_id)}>
-              {displayName(row.grant)}
-            </button>
-            <small>{row.grant.verb} {row.grant.resource} · {row.grant.scope}</small>
-            <small>{row.grant.subject}</small>
-          </th>
-          <td><Status tone={row.decision}>{decisions[row.decision] || words(row.decision)}</Status></td>
-          <td>{words(row.risk_of_retaining.level)}</td>
-          <td>{confidence[row.change_confidence] || words(row.change_confidence)}</td>
-        </tr>)}</tbody>
-      </table>
-    </div> : <p className="pr-empty" role="status">{rows.length ? 'No recommendations match this filter.' : 'No modeled grants in this snapshot.'}</p>}
+    {visible.length ? <ul className="pr-grant-list">
+      {visible.map(row => <li key={row.grant.grant_id}>
+        <button type="button" className="pr-grant-row" aria-controls="policy-inspector"
+          aria-pressed={selected === row.grant.grant_id} onClick={() => onSelect(row.grant.grant_id)}>
+          <span><strong>{displayName(row.grant)}</strong><small>{row.grant.verb} {row.grant.resource} · {row.grant.scope}</small></span>
+          <Status tone={row.decision}>{decisions[row.decision] || words(row.decision)}</Status>
+        </button>
+      </li>)}
+    </ul> : <p className="pr-empty" role="status">{rows.length ? 'No recommendations match this filter.' : 'No modeled grants in this snapshot.'}</p>}
   </section>;
 }
 
@@ -201,6 +198,7 @@ export default function PolicyReview({api, onOpenBaseline}) {
   const [validating, setValidating] = useState(null);
   const [filter, setFilter] = useState('all');
   const [selectedId, setSelectedId] = useState(null);
+  const [inputsOpen, setInputsOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -227,6 +225,7 @@ export default function PolicyReview({api, onOpenBaseline}) {
     try {
       const response = await fetch(`${api}/api/policy-reviews`, {method: 'POST', body: form});
       setReview(await readResponse(response));
+      setInputsOpen(false);
       setAdmission({});
       setSelectedId(null);
       setFilter('all');
@@ -253,18 +252,12 @@ export default function PolicyReview({api, onOpenBaseline}) {
 
   const busy = phase !== 'idle';
   return <div className="review-workbench policy-review">
-    <section className="console-card pr-inputs" aria-labelledby="policy-input-heading" aria-busy={busy}>
-      <div className="pr-input-heading">
-        <h2 id="policy-input-heading">Review inputs</h2>
-        {onOpenBaseline && <button type="button" className="text-link" onClick={onOpenBaseline}>Open Runtime Baseline →</button>}
-      </div>
-      <form onSubmit={generate}>
-        <label>RBAC manifests <input name="manifests" type="file" accept=".yaml,.yml,.json" required disabled={busy}/></label>
-        <label>Audit coverage <span className="pr-muted">optional</span><input name="coverage" type="file" accept=".json" disabled={busy}/></label>
-        <button className="btn-primary" disabled={busy || validating !== null}>Generate review</button>
-      </form>
-      {review && <div className="pr-review-meta"><strong>Review window</strong><ObservationWindow window={review.observation_window}/></div>}
-    </section>
+    <ReviewInputs id="policy-review-inputs" review={review} open={inputsOpen} busy={busy}
+      onToggle={() => setInputsOpen(open => !open)} onOpenBaseline={onOpenBaseline} onSubmit={generate}>
+      <label>RBAC manifests <input name="manifests" type="file" accept=".yaml,.yml,.json" required disabled={busy}/></label>
+      <label>Audit coverage <span className="pr-muted">optional</span><input name="coverage" type="file" accept=".json" disabled={busy}/></label>
+      <button className="btn-primary" disabled={busy || validating !== null}>Generate review</button>
+    </ReviewInputs>
     {busy && <p className="pr-feedback" role="status">{phase === 'loading' ? 'Loading policy review…' : 'Generating policy review…'}</p>}
     {error && <div className="pr-feedback error" role="alert">
       <span>{error}</span>
@@ -274,10 +267,6 @@ export default function PolicyReview({api, onOpenBaseline}) {
         setLoadAttempt(value => value + 1);
       }}>Reload review</button>}
     </div>}
-    {!busy && !review && !error && <section className="console-card pr-empty">
-      <h2>No policy review loaded</h2>
-      <p>Import a report in Runtime Baseline, then choose the RBAC files to generate a review.</p>
-    </section>}
     {review && <div className="pr-review-grid">
       <Queue rows={rows} selected={grantId} filter={filter} onFilter={setFilter} onSelect={setSelectedId}/>
       {selected && <Inspector key={`${review.review_id}/${grantId}`} row={selected} review={review} outcome={admission[grantId]}
